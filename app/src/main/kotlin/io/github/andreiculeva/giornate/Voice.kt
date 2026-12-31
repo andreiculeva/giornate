@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -206,7 +207,9 @@ private fun Summary(k: Card, say: (String) -> Unit, edit: (Screen) -> Unit) = Ca
 @Composable
 private fun Controls(v: Voice) = Surface(color = MaterialTheme.colorScheme.surface) {
     var text by remember { mutableStateOf("") }
-    val send = { if (text.isNotBlank()) { v.input.trySend(text.trim()); text = "" } }
+    val focus = LocalFocusManager.current
+    // The keyboard goes away, or it would cover the summary and its buttons
+    val send = { if (text.isNotBlank()) { v.input.trySend(text.trim()); text = ""; focus.clearFocus() } }
     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         if (v.heard.isNotBlank()) Text("«${v.heard}»", textAlign = TextAlign.Center, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.size(104.dp), Alignment.Center) {
