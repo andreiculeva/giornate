@@ -51,7 +51,7 @@ fun ColumnScope.Stats(store: Store) {
     val r = remember(d, from, to) { d.report(null, from, to) }
     val before = remember(d, from, to) { if (yearly) d.report(null, from.minusYears(1), to.minusYears(1)) else m.minusMonths(1).let { d.report(null, it.atDay(1), it.atEndOfMonth()) } }
     Totals(r.minutes, r.labour, r.materials)
-    if (r.total > 0) Payment(r) { store.pay(r, it) }
+    if (r.total > 0) Payment(r, "${euro(r.due)} di tutti i clienti, ${if (yearly) "anno ${m.year}" else monthName(m).lowercase()}. Per uno solo, aprilo da Clienti.") { store.pay(r, it) }
 
     val months = remember(d, m.year) { val y = d.report(null, LocalDate.of(m.year, 1, 1), LocalDate.of(m.year, 12, 31)); (1..12).map { k -> y.works.filter { it.date.monthValue == k }.sumOf { it.cents } } }
     if (months.any { it > 0 }) {
@@ -123,9 +123,10 @@ private fun Bars(l: List<Triple<String, Long, Target?>>, open: (Target) -> Unit)
 
 /** What is paid and what is not, and the button to change it. */
 @Composable
-fun Payment(r: Report, pay: (Boolean) -> Unit) {
+fun Payment(r: Report, ask: String? = null, pay: (Boolean) -> Unit) {
     val done = r.due == 0L
     var sure by remember { mutableStateOf(false) }
+    var all by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (done) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.tertiaryContainer)) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,7 +134,7 @@ fun Payment(r: Report, pay: (Boolean) -> Unit) {
                     Text(if (done) "✓ Tutto pagato" else "Da incassare", style = if (done) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
                     if (!done) Text(euro(r.due), style = MaterialTheme.typography.titleLarge)
                 }
-                if (done) TextButton({ sure = true }) { Text("Non è pagato") } else Button({ pay(true) }) { Text("Segna pagato") }
+                if (done) TextButton({ sure = true }) { Text("Non è pagato") } else Button({ if (ask != null) all = true else pay(true) }) { Text("Segna pagato") }
             }
             if (!done && r.due < r.total) {
                 LinearProgressIndicator({ (r.total - r.due).toFloat() / r.total }, Modifier.fillMaxWidth().height(8.dp).clip(CircleShape), drawStopIndicator = {})
@@ -141,5 +142,6 @@ fun Payment(r: Report, pay: (Boolean) -> Unit) {
             }
         }
     }
+    if (all) Ask("Segnare tutto come pagato?", ask.orEmpty(), "Sì", { all = false }) { pay(true) }
     if (sure) Ask("Segnare da pagare?", "Tutto quello che vedi in questa pagina torna da pagare.", "Sì", { sure = false }) { pay(false) }
 }

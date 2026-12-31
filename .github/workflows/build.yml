@@ -48,3 +48,14 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "shots-${{ matrix.part }}", path: shots, if-no-files-found: ignore }
+  publish:
+    needs: [build, try]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}" }
+        run: |
+          gh release delete preview -R "$R" --yes --cleanup-tag || true
+          sleep 3
+          gh release create preview out/*.apk -R "$R" --prerelease --target "$GITHUB_SHA" --title "Versione di prova" --notes "Creata da GitHub dopo aver superato tutte le prove."

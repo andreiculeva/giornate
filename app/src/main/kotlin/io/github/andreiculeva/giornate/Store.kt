@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
@@ -100,9 +102,9 @@ class Store(app: Application) : AndroidViewModel(app) {
         parseData(getApplication<Application>().contentResolver.openInputStream(from)!!.use { String(it.readBytes()) })
     } catch (_: Exception) { message = "Questo file non è un backup di Giornate"; null }
 
-    fun pdf(t: Target, r: Report, period: String, each: Boolean): File? = try {
+    suspend fun pdf(t: Target, r: Report, period: String, each: Boolean): File? = data.let { data -> withContext(Dispatchers.IO) { try {
         val name = when (t) { is Target.OfClient -> data.client(t.id)?.name.orEmpty(); is Target.OfPlace -> t.name }
         val dir = File(getApplication<Application>().cacheDir, "report").apply { listFiles()?.forEach { it.delete() } }
         File(dir, "Report ${name.replace(Regex("""[^\p{L}\p{N} ._-]"""), " ").trim().take(60)} ${LocalDate.now()}.pdf").also { Pdf(data, t, r, period, each).write(it) }
-    } catch (_: Exception) { message = "Non riesco a creare il PDF"; null }
+    } catch (_: Exception) { message = "Non riesco a creare il PDF"; null } } }
 }

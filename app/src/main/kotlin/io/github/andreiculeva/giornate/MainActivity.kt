@@ -58,9 +58,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
@@ -68,7 +70,7 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     // The app speaks Italian: the date and time pickers must too, whatever the phone speaks
-    override fun attachBaseContext(c: Context) = super.attachBaseContext(c.createConfigurationContext(Configuration(c.resources.configuration).apply { setLocale(Locale.ITALY) }))
+    override fun attachBaseContext(c: Context) { super.attachBaseContext(c); applyOverrideConfiguration(Configuration().apply { setLocale(Locale.ITALY) }) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -141,7 +143,7 @@ private fun Home(store: Store) = Scaffold(
     bottomBar = {
         NavigationBar {
             listOf("Calendario" to rememberVectorPainter(Icons.Default.DateRange), "Clienti" to rememberVectorPainter(Icons.Default.Person), "Luoghi" to rememberVectorPainter(Icons.Default.Place), "Riepilogo" to painterResource(R.drawable.ic_chart)).forEachIndexed { i, (s, icon) ->
-                NavigationBarItem(store.tab == i, { store.show(i) }, { Icon(icon, null) }, label = { Text(s) })
+                NavigationBarItem(store.tab == i, { store.show(i) }, { Icon(icon, null) }, label = { Text(s, maxLines = 1, softWrap = false, fontSize = fixed(12)) })
             }
         }
     },
@@ -320,6 +322,10 @@ fun Totals(minutes: Int, labour: Long, materials: Long) = Card(Modifier.fillMaxW
     }
 }
 
+/** For text that has to fit in a narrow box: it grows only a little with the phone's text size. */
+@Composable
+private fun fixed(sp: Int) = with(LocalDensity.current) { minOf(sp.sp.toPx(), (sp + 1).dp.toPx()).toSp() }
+
 /** The fuller the day, the stronger the colour. */
 @Composable
 private fun Day(store: Store, d: LocalDate, min: Int, modifier: Modifier) {
@@ -335,7 +341,7 @@ private fun Day(store: Store, d: LocalDate, min: Int, modifier: Modifier) {
     ) {
         val now = d == LocalDate.now()
         Text("${d.dayOfMonth}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (now) FontWeight.Bold else null, color = if (now) scheme.tertiary else scheme.onSurface)
-        if (min > 0) Text(hoursField(min), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+        if (min > 0) Text(hoursField(min), fontSize = fixed(12), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -357,7 +363,10 @@ private fun Sheet(store: Store, t: Target, order: Order?) {
     val end = b ?: dates.maxOrNull()
     val text = if (start == null || end == null) "" else if (start == end) short(start) else "${short(start)} – ${short(end)}"
     var made by rememberSaveable { mutableStateOf(order == null) }
-    LaunchedEffect(Unit) { if (!made) { made = true; file = store.pdf(t, r, text, each) } }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    fun make() { if (!busy) { busy = true; scope.launch { file = store.pdf(t, r, text, each); busy = false } } }
+    LaunchedEffect(Unit) { if (!made) { made = true; make() } }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
         val f = file
         if (uri != null && f != null) store.message = try { c.contentResolver.openOutputStream(uri, "wt")!!.use { o -> f.inputStream().use { it.copyTo(o) } }; "PDF salvato" } catch (_: Exception) { "PDF non salvato" }
@@ -366,7 +375,7 @@ private fun Sheet(store: Store, t: Target, order: Order?) {
     Page(client?.name ?: (t as? Target.OfPlace)?.name.orEmpty(), store::back, actions = { if (client != null) IconButton({ store.open(Screen.EditClient(client.id)) }) { Icon(Icons.Default.Edit, "Modifica cliente") } }, bottom = {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp, 8.dp), Alignment.Center) {
-                Button({ file = store.pdf(t, r, text, each) }, Modifier.widthIn(max = 608.dp).fillMaxWidth().height(52.dp), enabled = dates.isNotEmpty()) { Text("Crea report PDF") }
+                Button({ make() }, Modifier.widthIn(max = 608.dp).fillMaxWidth().height(52.dp), enabled = dates.isNotEmpty() && !busy) { Text(if (busy) "Creo il PDF…" else "Crea report PDF") }
             }
         }
     }) {

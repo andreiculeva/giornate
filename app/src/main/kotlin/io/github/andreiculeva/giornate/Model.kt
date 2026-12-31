@@ -43,12 +43,13 @@ data class Data(
     val clients: List<Client> = emptyList(), val works: List<Work> = emptyList(), val expenses: List<Expense> = emptyList(),
     val me: Me = Me(), val nextId: Long = 1,
 ) {
+    private val byId by lazy { works.associateBy { it.id } }
     fun client(id: Long?) = clients.find { it.id == id }
     fun rateFor(clientId: Long?) = client(clientId)?.rate ?: me.rate
-    fun clientOf(e: Expense) = if (e.workId != null) works.find { it.id == e.workId }?.clientId else e.clientId
-    fun placeOf(e: Expense) = if (e.workId != null) works.find { it.id == e.workId }?.place.orEmpty() else e.place
+    fun clientOf(e: Expense) = if (e.workId != null) byId[e.workId]?.clientId else e.clientId
+    fun placeOf(e: Expense) = if (e.workId != null) byId[e.workId]?.place.orEmpty() else e.place
 
-    fun isPaid(e: Expense) = (if (e.workId != null) works.find { it.id == e.workId }?.paid else e.paid) != null
+    fun isPaid(e: Expense) = (if (e.workId != null) byId[e.workId]?.paid else e.paid) != null
     fun setPaid(r: Report, day: LocalDate?): Data {
         val w = r.works.map { it.id }.toSet() + r.expenses.mapNotNull { it.workId }; val e = r.expenses.filter { it.workId == null }.map { it.id }.toSet()
         // What was already paid keeps its date
