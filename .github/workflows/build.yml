@@ -20,7 +20,7 @@ jobs:
           GIORNATE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           printf %s "$KEY" | base64 -d > "$GIORNATE_KEYSTORE"
-          ./gradlew --console=plain testDebugUnitTest assembleRelease lintDebug
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g" --console=plain testDebugUnitTest assembleRelease lintDebug
           rm -f "$GIORNATE_KEYSTORE"
           mkdir out; cp app/build/outputs/apk/release/app-release.apk "out/giornate-1.0.0.apk"
       - if: always()
