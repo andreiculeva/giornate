@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -194,4 +195,22 @@ fun Hint(s: String, modifier: Modifier = Modifier) = Text(s, modifier, style = M
 fun PaidSwitch(paid: LocalDate?, set: (LocalDate?) -> Unit) = Row(Modifier.fillMaxWidth().toggleable(paid != null, role = Role.Switch) { set(if (it) LocalDate.now() else null) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) { Text("Pagato", style = MaterialTheme.typography.titleMedium); Hint(if (paid == null) "Il cliente deve ancora pagare" else "Segnato il ${short(paid)}") }
     Switch(paid != null, null)
+}
+
+/** Chooses the final amount: exact, down or up to the ten, or any other. */
+@Composable
+fun RoundDialog(exact: Long, now: Long, close: () -> Unit, set: (Long?) -> Unit) {
+    val ready = roundings(exact)
+    var own by remember { mutableStateOf(if (now == exact || now in ready) "" else plain(now)) }
+    val v = parseMoney(own)?.takeIf { it > 0 }
+    AlertDialog(close, { if (own.isNotBlank()) TextButton({ set(v); close() }, enabled = v != null) { Text("Usa questo importo") } }, dismissButton = { TextButton(close) { Text("Annulla") } }, title = { Text("Arrotonda il totale") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp)) {
+            (listOf("Esatto" to exact) + ready.map { (if (it < exact) "Per difetto" else "Per eccesso") to it }).forEach { (name, x) ->
+                Row(Modifier.fillMaxWidth().selectable(now == x, role = Role.RadioButton) { set(if (x == exact) null else x); close() }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(now == x, null); Text(name, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge); Text(euro(x), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            Field("Un altro importo", own, { own = it }, type = KeyboardType.Decimal, suffix = "€", error = if (own.isNotBlank() && v == null) "Scrivi un importo, per esempio 235" else null)
+        }
+    })
 }

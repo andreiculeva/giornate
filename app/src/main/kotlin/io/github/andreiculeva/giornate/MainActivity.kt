@@ -213,7 +213,7 @@ fun Item(title: String, sub: String, right: String = "", small: String = "", bad
 @Composable
 private fun WorkItem(store: Store, w: Work, title: String, sub: List<String>) {
     val own = store.data.expenses.filter { it.workId == w.id }
-    val mat = own.sumOf { it.cents }
+    val mat = own.filter { !it.round }.sumOf { it.cents }
     Item(title, (sub + times(w) + if (mat > 0) "Materiali ${euro(mat)}" else "").filter { it.isNotBlank() }.joinToString("\n"), if (w.rate == null) "–" else euro(w.cents), hours(w.minutes),
         foot = if (w.cents + mat == 0L) null else ({ PaidChip(w.paid != null) { store.pay(Report(listOf(w), emptyList(), emptyList(), 0), it) } })) { store.open(Screen.EditWork(w.id, w.date)) }
 }
@@ -299,15 +299,19 @@ private fun DayPage(store: Store) {
             val works = store.data.works.filter { it.date == day }
             // Materials inside a job are shown with the job
             val loose = store.data.expenses.filter { it.date == day && it.workId == null }
-            val materials = loose.sumOf { it.cents } + store.data.expenses.filter { e -> works.any { it.id == e.workId } }.sumOf { it.cents }
+            val total = remember(store.data, day) { store.data.report(null, day, day) }
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 if (works.isEmpty() && loose.isEmpty()) Empty(Icons.Default.DateRange, "Niente segnato in questo giorno.")
                 else {
-                    DayTotal(works, loose, materials, store.data)
+                    DayTotal(total)
                     if (works.isNotEmpty()) Heading(if (works.size == 1) "Il lavoro" else "I ${works.size} lavori")
                     works.sortedWith(compareBy({ it.start ?: 0 }, { it.id })).forEach { DayWork(store, it) }
-                    if (loose.isNotEmpty()) Heading("Altri materiali")
-                    loose.forEach { e ->
+                    loose.filter { it.round }.forEach { e ->
+                        val t = e.clientId?.let { Target.OfClient(it) } ?: Target.OfPlace(e.place)
+                        Item(ROUNDING, store.data.client(e.clientId)?.name ?: e.place, euro(e.cents)) { store.open(Screen.Sheet(t)) }
+                    }
+                    if (loose.any { !it.round }) Heading("Altri materiali")
+                    loose.filter { !it.round }.forEach { e ->
                         DayCard(e.desc, listOf("Cliente" to store.data.client(e.clientId)?.name.orEmpty(), "Dove" to e.place), emptyList(), e.cents, e.paid != null, { store.pay(Report(emptyList(), listOf(e), emptyList(), 0), it) }) {
                             store.open(Screen.EditExpense(e.id, e.clientId?.let { Target.OfClient(it) } ?: Target.OfPlace(e.place)))
                         }
@@ -320,16 +324,14 @@ private fun DayPage(store: Store) {
 
 /** The day at a glance: how long, how much, and whether it is paid. */
 @Composable
-private fun DayTotal(works: List<Work>, loose: List<Expense>, materials: Long, d: Data) = Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-    val labour = works.sumOf { it.cents }
-    val due = labour + materials - (works.filter { it.paid != null }.sumOf { w -> w.cents + d.expenses.filter { it.workId == w.id }.sumOf { it.cents } } + loose.filter { it.paid != null }.sumOf { it.cents })
+private fun DayTotal(r: Report) = Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
         Row {
-            Column(Modifier.weight(1f)) { Text("Ore lavorate", style = MaterialTheme.typography.bodyMedium); Text(hours(works.sumOf { it.minutes }), style = MaterialTheme.typography.headlineMedium) }
-            Column(horizontalAlignment = Alignment.End) { Text("Totale del giorno", style = MaterialTheme.typography.bodyMedium); Text(euro(labour + materials), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
+            Column(Modifier.weight(1f)) { Text("Ore lavorate", style = MaterialTheme.typography.bodyMedium); Text(hours(r.minutes), style = MaterialTheme.typography.headlineMedium) }
+            Column(horizontalAlignment = Alignment.End) { Text("Totale del giorno", style = MaterialTheme.typography.bodyMedium); Text(euro(r.total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
         }
-        if (materials > 0) Text("${euro(labour)} di lavoro e ${euro(materials)} di materiali", style = MaterialTheme.typography.bodyMedium)
-        if (labour + materials > 0) Text(if (due == 0L) "✓ Tutto pagato" else if (due == labour + materials) "Ancora da pagare" else "Ancora da pagare ${euro(due)}", style = MaterialTheme.typography.titleSmall)
+        if (r.materials > 0 || r.rounding != 0L) Text("Lavoro ${euro(r.labour)}" + (if (r.materials > 0) ", materiali ${euro(r.materials)}" else "") + if (r.rounding != 0L) ", arrotondamento ${euro(r.rounding)}" else "", style = MaterialTheme.typography.bodyMedium)
+        if (r.total > 0) Text(if (r.due == 0L) "✓ Tutto pagato" else if (r.due == r.total) "Ancora da pagare" else "Ancora da pagare ${euro(r.due)}", style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -362,11 +364,12 @@ private fun DayCard(title: String, facts: List<Pair<String, String>>, sums: List
     }
 
 @Composable
-fun Totals(minutes: Int, labour: Long, materials: Long) = Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+fun Totals(r: Report, round: (() -> Unit)? = null) = Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(4.dp)) {
         @Composable fun line(x: String, y: String) = Row { Text(x, Modifier.weight(1f)); Text(y) }
-        line("Ore totali", hours(minutes)); line("Manodopera", euro(labour)); line("Materiali", euro(materials))
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) { Text("Totale", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Text(euro(labour + materials), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+        line("Ore totali", hours(r.minutes)); line("Manodopera", euro(r.labour)); line("Materiali", euro(r.materials)); if (r.rounding != 0L) line(ROUNDING, euro(r.rounding))
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) { Text("Totale", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Text(euro(r.total), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+        if (round != null) OutlinedButton(round, Modifier.align(Alignment.End)) { Text(if (r.total == r.exact) "Arrotonda" else "Cambia arrotondamento") }
     }
 }
 
@@ -433,7 +436,9 @@ private fun Sheet(store: Store, t: Target, order: Order?) {
             DateField("Dal", from, Modifier.weight(1f), short(from)) { from = it }
             DateField("Al", to, Modifier.weight(1f), short(to)) { to = it }
         }
-        Totals(r.minutes, r.labour, r.materials)
+        var rounding by remember { mutableStateOf(false) }
+        Totals(r, if (r.exact > 0) ({ rounding = true }) else null)
+        if (rounding) RoundDialog(r.exact, r.total, { rounding = false }) { w -> store.change { it.round(t, r, w) } }
         if (r.total > 0) Payment(r) { store.pay(r, it) }
         if (r.noRate > 0) Warn(if (r.noRate == 1) "Un lavoro non ha la tariffa e vale 0." else "${r.noRate} lavori non hanno la tariffa e valgono 0.")
         if (r.leftOut.isNotEmpty()) Warn("Non sono comprese spese per ${euro(r.leftOut.sumOf { it.cents })}: " + r.leftOut.joinToString { it.desc } + if (client != null) ". Sono segnate solo sul luogo, senza cliente." else ". Sono segnate solo sul cliente, senza luogo.")
@@ -443,12 +448,12 @@ private fun Sheet(store: Store, t: Target, order: Order?) {
         }
         if (r.works.isNotEmpty()) Heading("Lavoro")
         r.works.asReversed().forEach { w -> WorkItem(store, w, short(w.date), listOf(if (client != null) w.place else d.client(w.clientId)?.name.orEmpty(), w.desc)) }
-        if (r.expenses.isNotEmpty()) {
+        if (r.costs.isNotEmpty()) {
             Heading("Materiali")
-            if (r.expenses.size > 1) Item(if (listed) "Nascondi le voci" else "Totale di ${r.expenses.size} voci", if (listed) "" else "Tocca per vederle", euro(r.materials)) { listed = !listed }
-            AnimatedVisibility(listed || r.expenses.size == 1) {
+            if (r.costs.size > 1) Item(if (listed) "Nascondi le voci" else "Totale di ${r.costs.size} voci", if (listed) "" else "Tocca per vederle", euro(r.materials)) { listed = !listed }
+            AnimatedVisibility(listed || r.costs.size == 1) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    r.expenses.asReversed().forEach { e ->
+                    r.costs.asReversed().forEach { e ->
                         Item(e.desc, listOf(short(e.date), if (client != null) d.placeOf(e) else d.client(d.clientOf(e))?.name.orEmpty()).filter { it.isNotBlank() }.joinToString("\n"), euro(e.cents), foot = { PaidChip(d.isPaid(e)) { store.pay(Report(emptyList(), listOf(e), emptyList(), 0), it) } }) {
                             store.open(if (e.workId != null) Screen.EditWork(e.workId, e.date) else Screen.EditExpense(e.id, t))
                         }
@@ -464,7 +469,7 @@ private fun Sheet(store: Store, t: Target, order: Order?) {
         AlertDialog({ file = null }, { TextButton({ file = null }) { Text("Chiudi") } }, title = { Text("Report pronto") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(f.name)
-                if (r.expenses.isNotEmpty()) Row(Modifier.fillMaxWidth().toggleable(each, enabled = !busy, role = Role.Switch) { each = it; make() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (r.costs.isNotEmpty()) Row(Modifier.fillMaxWidth().toggleable(each, enabled = !busy, role = Role.Switch) { each = it; make() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) { Text("Elenca i materiali", color = MaterialTheme.colorScheme.onSurface); Text(if (each) "Uno per uno, più il totale" else "Ora c'è solo il totale", style = MaterialTheme.typography.bodySmall) }
                     Switch(each, null)
                 }

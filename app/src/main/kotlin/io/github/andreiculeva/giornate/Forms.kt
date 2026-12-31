@@ -34,6 +34,8 @@ private data class WorkForm(
     /** Materials written one by one instead of as a single figure. */
     val each: Boolean,
     val paid: LocalDate? = null,
+    /** The exact total and the one wanted instead; when the exact one changes, this no longer counts. */
+    val round: Pair<Long, Long>? = null,
 ) {
     val rest get() = if (pause.isBlank()) 0 else pause.trim().toIntOrNull()
     val minutes get() = if (!byTime) parseHours(hours) else if (start != null && end != null && rest != null) worked(start, end, rest!!).takeIf { it > 0 } else null
@@ -47,7 +49,8 @@ fun EditWork(store: Store, s: Screen.EditWork) {
     val first = remember {
         val draft = s.draft ?: old?.let { o -> WorkDraft(o, store.data.expenses.filter { it.workId == o.id }) }
         if (draft != null) draft.work.let { old -> WorkForm(old.date, old.clientId, old.place, old.desc, old.start != null, if (old.start != null || old.minutes == 0) "" else hoursField(old.minutes), old.start, old.end, if (old.pause > 0) "${old.pause}" else "", old.rate?.let(::plain).orEmpty(),
-            draft.materials.map { Material(it.id, it.desc, plain(it.cents)) }, draft.materials.let { l -> l.size > 1 || l.any { it.desc != MATERIALS } }, old.paid) }
+            draft.materials.filter { !it.round }.map { Material(it.id, it.desc, plain(it.cents)) }, draft.materials.filter { !it.round }.let { l -> l.size > 1 || l.any { it.desc != MATERIALS } }, old.paid,
+            draft.materials.find { it.round }?.let { e -> (old.cents + draft.materials.filter { !it.round }.sumOf { it.cents }).let { it to it + e.cents } }) }
         else {
             // Someone who writes times keeps writing times
             val last = store.data.works.maxByOrNull { it.id }
@@ -58,13 +61,15 @@ fun EditWork(store: Store, s: Screen.EditWork) {
     var tried by remember { mutableStateOf(false) }
     val rateOk = f.rate.isBlank() || parseMoney(f.rate) != null
     fun ok(m: Material) = (m.desc.isBlank() && m.amount.isBlank()) || (parseMoney(m.amount) ?: 0) > 0
-    val sum = amount(f.minutes ?: 0, parseMoney(f.rate) ?: 0) + f.materials.sumOf { parseMoney(it.amount) ?: 0 }
+    var rounding by remember { mutableStateOf(false) }
+    val exact = amount(f.minutes ?: 0, parseMoney(f.rate) ?: 0) + f.materials.sumOf { parseMoney(it.amount) ?: 0 }
+    val sum = f.round?.takeIf { it.first == exact }?.second ?: exact
     Form(if (old == null) "Nuovo lavoro" else "Modifica lavoro", f != first || s.draft != null, store::back, {
         tried = true
         val min = f.minutes
         if (min != null && rateOk && f.materials.all(::ok)) {
             val w = Work(old?.id ?: 0, f.date, f.clientId, f.place.trim(), f.desc.trim(), f.start.takeIf { f.byTime }, f.end.takeIf { f.byTime }, if (f.byTime) f.rest!! else 0, min, parseMoney(f.rate), f.paid)
-            val list = f.materials.filter { it.amount.isNotBlank() }.map { Expense(it.id, f.date, it.desc.trim().ifEmpty { MATERIALS }, parseMoney(it.amount)!!) }
+            val list = f.materials.filter { it.amount.isNotBlank() }.map { Expense(it.id, f.date, it.desc.trim().ifEmpty { MATERIALS }, parseMoney(it.amount)!!) } + if (sum != exact) listOf(Expense(0, f.date, ROUNDING, sum - exact, round = true)) else emptyList()
             if (store.change { it.saveWork(w, list) }) { store.day = f.date; store.month = java.time.YearMonth.from(f.date); store.back() }
         } else store.message = when { min == null -> "Controlla le ore"; !rateOk -> "Controlla la tariffa"; else -> "Controlla gli importi dei materiali" }
     }, if (old == null) null else ({ if (store.change { it.deleteWork(old.id) }) store.back() }), "Elimino questo lavoro e i suoi materiali.", "Salva" + if (sum > 0) "  ·  ${euro(sum)}" else "") {
@@ -114,6 +119,11 @@ fun EditWork(store: Store, s: Screen.EditWork) {
         }
         Field("Tariffa oraria", f.rate, { f = f.copy(rate = it) }, type = KeyboardType.Decimal, suffix = "€/h", error = if (rateOk) null else "Scrivi un importo, per esempio 25,50",
             hint = when { f.rate.isBlank() -> "Senza tariffa il lavoro vale 0"; f.rate == rateText(f.clientId) -> if (store.data.client(f.clientId)?.rate != null) "Tariffa del cliente" else "Tariffa predefinita"; else -> "Solo per questo lavoro" })
+        if (exact > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text("Totale ${euro(sum)}", style = MaterialTheme.typography.titleMedium); if (sum != exact) Hint("Arrotondato, era ${euro(exact)}") }
+            OutlinedButton({ rounding = true }) { Text("Arrotonda") }
+        }
+        if (rounding) RoundDialog(exact, sum, { rounding = false }) { w -> f = f.copy(round = w?.let { exact to it }) }
         PaidSwitch(f.paid) { f = f.copy(paid = it) }
     }
 }

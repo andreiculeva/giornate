@@ -50,7 +50,7 @@ fun ColumnScope.Stats(store: Store) {
     val to = if (yearly) LocalDate.of(m.year, 12, 31) else m.atEndOfMonth()
     val r = remember(d, from, to) { d.report(null, from, to) }
     val before = remember(d, from, to) { if (yearly) d.report(null, from.minusYears(1), to.minusYears(1)) else m.minusMonths(1).let { d.report(null, it.atDay(1), it.atEndOfMonth()) } }
-    Totals(r.minutes, r.labour, r.materials)
+    Totals(r)
     if (r.total > 0) Payment(r, "${euro(r.due)} di tutti i clienti, ${if (yearly) "anno ${m.year}" else monthName(m).lowercase()}. Per uno solo, aprilo da Clienti.") { store.pay(r, it) }
 
     val months = remember(d, m.year) { val y = d.report(null, LocalDate.of(m.year, 1, 1), LocalDate.of(m.year, 12, 31)); (1..12).map { k -> y.works.filter { it.date.monthValue == k }.sumOf { it.cents } } }

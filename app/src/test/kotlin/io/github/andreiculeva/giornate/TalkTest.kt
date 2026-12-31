@@ -63,6 +63,13 @@ class TalkTest {
         assertEquals(24400, talk("annulla il pagamento", "bianchi", "sì", data = paid).data.report(null).due)
         assertEquals(4000, talk("annulla", "cosa ho fatto oggi", data = paid).data.report(null).due)
     }
+    @Test fun roundByVoice() {
+        val t = talk("oggi 7 ore da Bianchi", "arrotonda a 180 euro", "salva"); assertEquals(18000, t.data.report(null).total); assertEquals(150, t.data.report(null).rounding)
+        assertEquals(17000, talk("oggi 7 ore da Bianchi", "arrotonda", "per difetto", "salva").data.report(null).total)
+        assertEquals(20400, talk("oggi 7 ore da Bianchi", "arrotonda a 180 euro", "8 ore", "salva").data.report(null).total)
+        assertEquals(20000, talk("arrotonda Bianchi a 200", "sì", data = filled).data.report(Target.OfClient(base.clients[0].id)).total)
+        assertEquals(21000, talk("arrotonda il totale di Bianchi", "duecentodieci", "sì", data = filled).data.report(Target.OfClient(base.clients[0].id)).total)
+    }
     @Test fun questions() {
         assertTrue("In tutto 10 ore" in talk("cosa ho fatto oggi", data = filled).said.last()); assertTrue("10 ore" in talk("quante ore questo mese", data = filled).said.last())
         assertTrue("204 euro" in talk("quanto ho guadagnato da Bianchi", data = filled).said.last()); assertTrue("essuna ora" in talk("quante ore a novembre", data = filled).said.last())

@@ -22,7 +22,7 @@ private class Back : Cancelled()
 private class Quit : Exception()
 
 const val HELLO = "Dimmi cosa vuoi fare. Per esempio: ieri otto ore da un cliente, cosa ho fatto oggi, oppure crea un report. Di' aiuto per sentire tutti i comandi."
-private const val HELP = "Ecco cosa puoi dirmi. Aggiungi lavoro. Aggiungi materiali. Nuovo cliente. Modifica o elimina un lavoro, un cliente o dei materiali. Cosa ho fatto ieri. Quante ore questo mese. Chi deve pagare. Un cliente ha pagato. Crea report. Cambia tariffa. " +
+private const val HELP = "Ecco cosa puoi dirmi. Aggiungi lavoro. Aggiungi materiali. Nuovo cliente. Modifica o elimina un lavoro, un cliente o dei materiali. Cosa ho fatto ieri. Quante ore questo mese. Chi deve pagare. Un cliente ha pagato. Arrotonda il totale di un cliente. Crea report. Cambia tariffa. " +
     "Mentre parliamo puoi dire: ripeti, indietro, annulla, oppure chiudi per uscire."
 
 /** The conversation, without microphone or speaker: they are behind [Io], so all of this can be tested. */
@@ -82,6 +82,7 @@ class Talk(private val io: Io) {
                 else -> pickWork(s, "Quale modifico?")?.let { w -> review(Draft(w, d.expenses.filter { it.workId == w.id }, true), "Ecco il lavoro.") } ?: "Non c'è nessun lavoro in quel giorno."
             }
             has("chi (mi )?dev", "chi non ha pagato", "chi ha pagato", "da incassare", "devono pagar", "devono ancora") -> owed()
+            has("arrotond") -> round(s)
             has("pagato", "saldato", "incassato", "pagati", "pagata") -> paid(s)
             has("report", "rapporto", "pdf", "resoconto") -> report(s)
             has("tariffa") -> rate(s)
@@ -97,7 +98,11 @@ class Talk(private val io: Io) {
 
     // Jobs
 
-    private class Draft(var w: Work, var costs: List<Expense>, var ownRate: Boolean = false)
+    private class Draft(var w: Work, var costs: List<Expense>, var ownRate: Boolean = false) {
+        val real get() = costs.filter { !it.round }
+        val exact get() = w.cents + real.sumOf { it.cents }
+        fun roundTo(v: Long?) { costs = real + if (v == null || v == exact) emptyList() else listOf(Expense(0, w.date, ROUNDING, v - exact, round = true)) }
+    }
 
     private suspend fun work(s: String): String {
         val x = Draft(Work(0, io.today, null, "", "", null, null, 0, 0, d.rateFor(null)), emptyList())
@@ -126,9 +131,9 @@ class Talk(private val io: Io) {
             val card = Card(if (w.id == 0L) "Nuovo lavoro" else "Modifica lavoro", listOf(
                 "Giorno" to "${long(w.date)} ${w.date.year}", "Cliente" to (who ?: "–"), "Luogo" to w.place.ifBlank { "–" }, "Cosa hai fatto" to w.desc.ifBlank { "–" },
                 "Ore" to if (w.minutes == 0) "–" else hours(w.minutes) + times(w).let { if (it.isBlank()) "" else " ($it)" }, "Tariffa" to (w.rate?.let { "${euro(it)}/h" } ?: "–"),
-                "Materiali" to if (x.costs.isEmpty()) "–" else euro(x.costs.sumOf { it.cents }), "Totale" to euro(sum),
+                "Materiali" to if (x.real.isEmpty()) "–" else euro(x.real.sumOf { it.cents }), "Totale" to euro(sum) + if (sum != x.exact) " (era ${euro(x.exact)})" else "",
             ), edit = Screen.EditWork(w.id, w.date, draft = WorkDraft(w, x.costs)))
-            val text = listOf(long(w.date), who?.let { "per $it" } ?: "senza cliente", w.place, spokenHours(w.minutes), w.desc, if (x.costs.isEmpty()) "" else "materiali ${spokenMoney(x.costs.sumOf { it.cents })}", "totale ${spokenMoney(sum)}").filter { it.isNotBlank() }.joinToString(", ")
+            val text = listOf(long(w.date), who?.let { "per $it" } ?: "senza cliente", w.place, spokenHours(w.minutes), w.desc, if (x.real.isEmpty()) "" else "materiali ${spokenMoney(x.real.sumOf { it.cents })}", "totale ${spokenMoney(sum)}").filter { it.isNotBlank() }.joinToString(", ")
             val a = ask("$say $text. Salvo, o cambio qualcosa?", card); val n = norm(a)
             val before = listOf(x.w, x.costs)
             if (isYes(a) == true && n.split(" ").size <= 4) {
@@ -137,7 +142,7 @@ class Talk(private val io: Io) {
             }
             say = "Va bene."
             if (isYes(a) == false && n.split(" ").size <= 2 || n in listOf("cambia", "modifica", "cambia qualcosa", "cambio")) {
-                val f = ask("Cosa cambio? Giorno, cliente, luogo, ore, tariffa, materiali o descrizione?", card)
+                val f = ask("Cosa cambio? Giorno, cliente, luogo, ore, tariffa, materiali, descrizione o arrotondamento?", card)
                 if (!field(f, x)) say = "Non ho capito cosa cambiare."
             } else if (!field(a, x)) say = "Non ho capito."
             else if (before == listOf(x.w, x.costs)) say = "È rimasto uguale."
@@ -148,8 +153,10 @@ class Talk(private val io: Io) {
     private suspend fun field(s: String, x: Draft): Boolean {
         val n = norm(s); val before = listOf(x.w, x.costs)
         fun has(w: String) = Regex("\\b($w)").containsMatchIn(n)
+        val exact = x.exact
         try {
             when {
+                has("arrotond") -> x.roundTo(if (has("senza|togli|nessun")) null else roundTo(s, x.exact))
                 has("descrizione|cosa ho fatto|note") -> { val v = Regex("(?i)(?:descrizione|cosa ho fatto|note)\\W+(.+)").find(s)?.groupValues?.get(1); if (v == null) askDesc(x) else x.w = x.w.copy(desc = first(v)) }
                 has("tariffa") -> setRate(x, parseSpokenMoney(n) ?: money("Quanto all'ora?"))
                 has("material|spes[ae]\\b") -> { val c = parseSpokenMoney(n); if (has("senza|niente|togli|nessun")) x.costs = emptyList() else if (c != null) x.costs = listOf(Expense(0, x.w.date, "Materiali", c)) else askCosts(x) }
@@ -165,6 +172,8 @@ class Talk(private val io: Io) {
                 }
             }
         } catch (_: Back) { }
+        // The amount it was made for is no longer there
+        if (x.exact != exact) x.costs = x.real
         return true
     }
 
@@ -304,7 +313,7 @@ class Talk(private val io: Io) {
 
     private suspend fun material(s: String, delete: Boolean): String {
         val day = parseDate(norm(s), io.today) ?: date("Di che giorno?")
-        val l = d.expenses.filter { it.date == day }
+        val l = d.expenses.filter { it.date == day && !it.round }
         if (l.isEmpty()) return "Non ci sono materiali in quel giorno."
         fun name(e: Expense) = "${e.desc}, ${spokenMoney(e.cents)}"
         var e = l.singleOrNull()
@@ -354,6 +363,24 @@ class Talk(private val io: Io) {
 
     // Questions, payments and reports
 
+    private suspend fun roundTo(s: String, exact: Long): Long {
+        fun of(t: String, bare: Boolean): Long? { val n = digits(norm(t)); return when {
+            "difetto" in n || "in basso" in n || "in giu" in n -> roundings(exact).firstOrNull()?.takeIf { it < exact }
+            "eccesso" in n || "in alto" in n || "in su" in n -> roundings(exact).lastOrNull()
+            bare -> parseSpokenMoney(n)
+            else -> Regex("\\ba (\\d.*)").find(n)?.let { parseSpokenMoney(it.groupValues[1]) }
+        }?.takeIf { it > 0 } }
+        of(s, false)?.let { return it }
+        var say = "Il totale è ${spokenMoney(exact)}. A quanto lo arrotondo? ${roundings(exact).joinToString(" o ") { spokenMoney(it) }}, oppure un altro importo."
+        while (true) { of(ask(say), true)?.let { return it }; say = "Non ho capito l'importo. A quanto lo arrotondo?" }
+    }
+    private suspend fun round(s: String): String {
+        val t = target(s); val r = d.report(t)
+        if (r.exact <= 0) return "Per ${name(t)} non c'è niente da arrotondare."
+        val v = roundTo(s, r.exact)
+        return if (yes("Il totale di ${name(t)} passa da ${spokenMoney(r.exact)} a ${spokenMoney(v)}. Salvo?", Card("Arrotonda il totale", listOf("Per" to name(t), "Esatto" to euro(r.exact), "Arrotondato" to euro(v)))) && io.change { it.round(t, r, v) }) "Arrotondato." else "Non ho cambiato niente."
+    }
+
     private suspend fun target(s: String): Target {
         val n = norm(s)
         fun place(t: String) = d.places().filter { norm(it) in t }.maxByOrNull { it.length }?.let { Target.OfPlace(it) }
@@ -392,7 +419,7 @@ class Talk(private val io: Io) {
         val p = period(norm(s)) ?: run { var a: Period? = null; var say = "Di che periodo? Tutto, questo mese o mese scorso."; while (a == null) { a = period(norm(ask(say))); say = "Di' tutto, questo mese o mese scorso." }; a!! }
         val r = p.range(io.today).let { (a, b) -> d.report(t, a, b) }
         if (r.works.isEmpty() && r.expenses.isEmpty()) return "Per ${name(t)} non c'è niente in quel periodo."
-        val each = r.expenses.size > 1 && yes("Vuoi i materiali elencati uno per uno? Se dici no, metto solo il totale.")
+        val each = r.costs.size > 1 && yes("Vuoi i materiali elencati uno per uno? Se dici no, metto solo il totale.")
         io.report(t, p, each)
         throw Quit()
     }
@@ -413,7 +440,7 @@ class Talk(private val io: Io) {
         // "Quante ore?" alone means this month
         val whole = c == null && place == null && a == null && p == null
         val r = if (whole) Period.THIS.range(io.today).let { (x, y) -> d.report(null, x, y) } else d.report(c?.let { Target.OfClient(it.id) } ?: place?.let { Target.OfPlace(it) }, a, b)
-        return listOfNotNull(c?.name ?: place, if (whole) "questo mese" else null, spokenHours(r.minutes), "manodopera ${spokenMoney(r.labour)}", if (r.materials > 0) "materiali ${spokenMoney(r.materials)}" else null, if (r.materials > 0) "totale ${spokenMoney(r.total)}" else null, if (r.due > 0) "da incassare ${spokenMoney(r.due)}" else null).joinToString(", ").replaceFirstChar { it.uppercase() } + "."
+        return listOfNotNull(c?.name ?: place, if (whole) "questo mese" else null, spokenHours(r.minutes), "manodopera ${spokenMoney(r.labour)}", if (r.materials > 0) "materiali ${spokenMoney(r.materials)}" else null, if (r.materials > 0 || r.rounding != 0L) "totale ${spokenMoney(r.total)}" else null, if (r.due > 0) "da incassare ${spokenMoney(r.due)}" else null).joinToString(", ").replaceFirstChar { it.uppercase() } + "."
     }
 
     private fun read(s: String): String {

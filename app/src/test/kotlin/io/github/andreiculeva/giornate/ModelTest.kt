@@ -71,4 +71,17 @@ class ModelTest {
         val d = base.saveWork(work(rossi, "milano ", 60, 1, d1), emptyList()).saveWork(work(rossi, "Milano", 60, 1, d2), emptyList())
         assertEquals(listOf("Milano"), d.places())
     }
+
+    @Test fun rounding() {
+        assertEquals(listOf(23000L, 24000L), roundings(23333)); assertEquals(emptyList(), roundings(23000)); assertEquals(listOf(1000L), roundings(420)); assertEquals("−€ 3,33", euro(-333))
+        val t = Target.OfClient(rossi); var d = base.saveWork(work(rossi, "Casa", 700, 2000), listOf(Expense(0, d1, "Viti", 100)))
+        fun r() = d.report(t); assertEquals(23433, r().total)
+        d = d.round(t, r(), 23000); assertEquals(23000, r().total); assertEquals(23000, r().due); assertEquals(-433, r().rounding); assertEquals(100, r().materials); assertEquals(23433, r().exact)
+        // Again replaces, does not add up; the place of that job agrees; a copy keeps it
+        d = d.round(t, r(), 24000); assertEquals(24000, r().total); assertEquals(24000, d.report(Target.OfPlace("casa")).total); assertEquals(d, parseData(d.toJson()))
+        d = d.setPaid(r(), d1); assertEquals(0, r().due)
+        // Paid job by job: the rounding alone is never due
+        d = d.setPaid(r(), null).round(t, r(), 23000); d = d.setPaid(Report(d.works, emptyList(), emptyList(), 0), d1); assertEquals(0, r().due)
+        d = d.round(t, r(), null); assertEquals(23433, r().total); assertEquals(1, d.expenses.size)
+    }
 }

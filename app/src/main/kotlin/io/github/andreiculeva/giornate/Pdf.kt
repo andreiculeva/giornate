@@ -161,22 +161,23 @@ class Pdf(private val d: Data, private val t: Target, private val r: Report, pri
     }
 
     private fun materials() {
-        if (!each || r.expenses.isEmpty()) return
+        if (!each || r.costs.isEmpty()) return
         section("Materiali")
         val cols = listOf(Col("Data", 66f), Col("Descrizione", 375f), Col("Importo", 70f, true))
         head(cols)
-        r.expenses.forEach { e -> row(cols, listOf(short(e.date), e.desc, euro(e.cents)), listOf(other(d.clientOf(e), d.placeOf(e)), if (d.isPaid(e)) "Pagato" else "").filter { it.isNotBlank() }.joinToString("\n")) }
+        r.costs.forEach { e -> row(cols, listOf(short(e.date), e.desc, euro(e.cents)), listOf(other(d.clientOf(e), d.placeOf(e)), if (d.isPaid(e)) "Pagato" else "").filter { it.isNotBlank() }.joinToString("\n")) }
         y += 18
     }
 
     private fun totals() {
-        if (y + 138 > BOTTOM) newPage()
+        if (y + 155 > BOTTOM) newPage()
         val x = W - M - 250
         fun put(a: String, b: String, p: TextPaint, h: Float) { c.drawText(a, x, y, p); c.drawText(b, W - M - p.measureText(b), y, p); y += h }
         y += 12
         put("Ore totali", hours(r.minutes), paint(10.5f), 17f)
         put("Manodopera", euro(r.labour), paint(10.5f), 17f)
-        if (r.expenses.isNotEmpty()) put("Materiali", euro(r.materials), paint(10.5f), 17f)
+        if (r.costs.isNotEmpty()) put("Materiali", euro(r.materials), paint(10.5f), 17f)
+        if (r.rounding != 0L) put(ROUNDING, euro(r.rounding), paint(10.5f), 17f)
         y -= 6
         c.drawLine(x, y, W - M, y, Paint().apply { color = brand; strokeWidth = 1.5f })
         y += 21
