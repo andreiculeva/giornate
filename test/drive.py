@@ -83,7 +83,9 @@ def quick():
     "Impatient fingers: four taps at once, again and again"
     n = len(saved()["works"])
     for i in range(6):
-        burst("Lavoro"); go("Ore totali"); put("Ore", "1"); hide(); burst("Salva.*"); has(f"quick {i}: saved once", str(len(saved()["works"])), str(n + 1)); ck(f"quick {i}: on the calendar", "Ore del mese")
+        burst("Lavoro"); go("Ore totali"); put("Ore", "1"); hide(); burst("Salva.*"); has(f"quick {i}: saved once", str(len(saved()["works"])), str(n + 1))
+        # adb needs longer than a finger between taps, so a late one may still reach the bar below
+        go("Calendario"); ck(f"quick {i}: on the calendar", "Ore del mese")
         go(long(T) + ", .*"); go("Senza cliente"); go("Elimina"); go("Elimina"); has(f"quick {i}: removed", str(len(saved()["works"])), str(n)); burst("Indietro"); ck(f"quick {i}: back once", "Ore del mese")
 
 def basics():

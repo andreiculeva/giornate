@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.io.File
@@ -107,6 +108,9 @@ fun App(store: Store = viewModel()) {
             var seen by remember { mutableStateOf(pages) }
             LaunchedEffect(pages) { (seen - pages.toSet()).forEach { holder.removeState("$it") }; seen = pages }
             val now = pages.lastOrNull()
+            // The rest of a quick double tap would land on whatever the new page has in the same spot
+            var settled by remember { mutableStateOf(now) }
+            LaunchedEffect(now) { delay(300); settled = now }
             AnimatedContent(now, label = "page", transitionSpec = {
                 val dir = if ((targetState?.first ?: -1) >= (initialState?.first ?: -1)) 1 else -1
                 (slideInHorizontally(tween(220)) { dir * it / 8 } + fadeIn(tween(160))) togetherWith (slideOutHorizontally(tween(220)) { -dir * it / 8 } + fadeOut(tween(120)))
@@ -129,7 +133,7 @@ fun App(store: Store = viewModel()) {
                             }
                         }
                         // A second tap must not save twice while the page slides away
-                        if (!active) Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } })
+                        if (!active || settled != now) Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } })
                     }
                 }
             }
