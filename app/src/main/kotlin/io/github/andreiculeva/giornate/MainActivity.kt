@@ -21,6 +21,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -369,7 +370,7 @@ fun Totals(r: Report, round: (() -> Unit)? = null) = Card(Modifier.fillMaxWidth(
         @Composable fun line(x: String, y: String) = Row { Text(x, Modifier.weight(1f)); Text(y) }
         line("Ore totali", hours(r.minutes)); line("Manodopera", euro(r.labour)); line("Materiali", euro(r.materials)); if (r.rounding != 0L) line(ROUNDING, euro(r.rounding))
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) { Text("Totale", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Text(euro(r.total), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-        if (round != null) OutlinedButton(round, Modifier.align(Alignment.End)) { Text(if (r.total == r.exact) "Arrotonda" else "Cambia arrotondamento") }
+        if (round != null) OutlinedButton(round, Modifier.align(Alignment.End), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer), border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .5f))) { Text(if (r.total == r.exact) "Arrotonda" else "Cambia arrotondamento") }
     }
 }
 
