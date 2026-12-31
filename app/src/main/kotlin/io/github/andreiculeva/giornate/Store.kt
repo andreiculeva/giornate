@@ -42,6 +42,8 @@ fun picture(logo: String): Bitmap? = if (logo.isEmpty()) null else try { Base64.
 class Store(app: Application) : AndroidViewModel(app) {
     private val file = AtomicFile(File(app.filesDir, "giornate.json"))
     var data by mutableStateOf(Data()); private set
+    /** Too important for a message that goes away. */
+    var trouble by mutableStateOf<String?>(null)
     /** Takes back what [message] says was done. */
     var undo: ((Data) -> Data)? = null
     var message by mutableStateOf<String?>(null)
@@ -56,7 +58,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (file.baseFile.exists()) try { data = parseData(String(file.readFully())) } catch (_: Exception) {
             // Never write over something that can't be read
             file.baseFile.copyTo(File(app.filesDir, "giornate-illeggibile-${System.currentTimeMillis()}.json"))
-            message = "I dati salvati non si leggono. Ne ho tenuto una copia; puoi ripristinare un tuo backup dalle impostazioni."
+            trouble = "I dati salvati non si leggono. Ne ho tenuto una copia; puoi ripristinare un tuo backup dalle impostazioni."
         }
     }
 

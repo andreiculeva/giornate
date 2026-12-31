@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -168,7 +169,7 @@ fun VoicePage(store: Store) {
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
 
-    Page(if (v.card == null) "Comandi vocali" else "Riassunto", store::back, bottom = { Controls(v) }) {
+    Page(if (v.card == null) "Comandi vocali" else if (v.card?.yes == "") "Quale?" else "Riassunto", store::back, bottom = { Controls(v) }) {
         val card = v.card
         AnimatedContent(card, label = "card", transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }) { k ->
             if (k != null) Summary(k, { v.input.trySend(it) }) { store.replace(it) }
@@ -189,9 +190,10 @@ private fun Summary(k: Card, say: (String) -> Unit, edit: (Screen) -> Unit) = Ca
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
         Text(k.title, style = MaterialTheme.typography.titleLarge)
         k.rows.forEach { (a, b) ->
-            Row {
-                Text(a, Modifier.widthIn(min = 24.dp).weight(.4f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(b, Modifier.weight(.6f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (a == "Totale") FontWeight.Bold else null)
+            val pick = k.yes.isEmpty()
+            Row(if (pick) Modifier.fillMaxWidth().clickable { say(a) }.padding(vertical = 10.dp) else Modifier) {
+                Text(a, if (pick) Modifier.width(32.dp) else Modifier.weight(.4f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(b, Modifier.weight(if (pick) 1f else .6f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (a == "Totale") FontWeight.Bold else null)
             }
         }
         if (k.yes.isNotEmpty()) Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(12.dp)) {

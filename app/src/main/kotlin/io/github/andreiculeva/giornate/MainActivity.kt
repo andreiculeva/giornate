@@ -22,6 +22,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,9 +74,13 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(c: Context) { super.attachBaseContext(c); applyOverrideConfiguration(Configuration().apply { setLocale(Locale.ITALY) }) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { Theme { App() } }
+        setContent {
+            // Again when the theme changes, so the clock at the top stays readable
+            val dark = isSystemInDarkTheme()
+            DisposableEffect(dark) { enableEdgeToEdge(); onDispose { } }
+            Theme { App() }
+        }
     }
 }
 
@@ -91,6 +96,7 @@ fun App(store: Store = viewModel()) {
             if (r == SnackbarResult.ActionPerformed && undo != null) store.change(undo)
         }
     }
+    store.trouble?.let { AlertDialog({}, { TextButton({ store.trouble = null }) { Text("Ho capito") } }, title = { Text("Dati non leggibili") }, text = { Text(it) }) }
     BackHandler(store.canGoBack) { store.back() }
     Surface(Modifier.fillMaxSize()) {
         Box {
