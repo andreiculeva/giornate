@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -16,8 +17,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -97,15 +103,18 @@ fun Field(label: String, value: String, set: (String) -> Unit, modifier: Modifie
 
 /** Shown where a list is still empty. */
 @Composable
-fun Empty(icon: ImageVector, s: String) = Column(Modifier.fillMaxWidth().padding(24.dp, 72.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+fun Empty(icon: ImageVector, s: String) = Empty(rememberVectorPainter(icon), s)
+
+@Composable
+fun Empty(icon: Painter, s: String) = Column(Modifier.fillMaxWidth().padding(24.dp, 72.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape) { Icon(icon, null, Modifier.padding(20.dp).size(36.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
     Text(s, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Looks like a field, opens a picker. */
 @Composable
-fun Pick(label: String, value: String, modifier: Modifier = Modifier, error: Boolean = false, click: () -> Unit) = OutlinedCard(
-    click, modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = Color.Transparent),
+fun Pick(label: String, value: String, modifier: Modifier = Modifier, error: Boolean = false, focus: FocusManager = LocalFocusManager.current, click: () -> Unit) = OutlinedCard(
+    { focus.clearFocus(); click() }, modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = Color.Transparent),
     border = CardDefaults.outlinedCardBorder().let { if (error) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.error) else it }, shape = MaterialTheme.shapes.extraSmall,
 ) {
     Row(Modifier.padding(16.dp, 8.dp, 8.dp, 8.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -180,3 +189,9 @@ fun Heading(s: String, modifier: Modifier = Modifier) = Text(s, modifier.padding
 
 @Composable
 fun Hint(s: String, modifier: Modifier = Modifier) = Text(s, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+fun PaidSwitch(paid: LocalDate?, set: (LocalDate?) -> Unit) = Row(Modifier.fillMaxWidth().toggleable(paid != null, role = Role.Switch) { set(if (it) LocalDate.now() else null) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) { Text("Pagato", style = MaterialTheme.typography.titleMedium); Hint(if (paid == null) "Il cliente deve ancora pagare" else "Segnato il ${short(paid)}") }
+    Switch(paid != null, null)
+}

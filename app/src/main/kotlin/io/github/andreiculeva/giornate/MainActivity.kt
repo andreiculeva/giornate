@@ -46,7 +46,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.collectLatest
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
@@ -77,7 +80,15 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun App(store: Store = viewModel()) {
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(store.message) { store.message?.let { store.message = null; snack.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        snapshotFlow { store.message }.collectLatest { m ->
+            if (m == null) return@collectLatest
+            val undo = store.undo; store.undo = null
+            val r = snack.showSnackbar(m, if (undo != null) "Annulla" else null, duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
+            store.message = null
+            if (r == SnackbarResult.ActionPerformed && undo != null) store.change(undo)
+        }
+    }
     BackHandler(store.canGoBack) { store.back() }
     Surface(Modifier.fillMaxSize()) {
         Box {
@@ -100,7 +111,9 @@ fun App(store: Store = viewModel()) {
                                 is Screen.EditWork -> EditWork(store, top)
                                 is Screen.EditClient -> EditClient(store, top)
                                 is Screen.EditExpense -> EditExpense(store, top)
-                                is Screen.Sheet -> Sheet(store, top.target)
+                                is Screen.Sheet -> Sheet(store, top.target, top.order)
+                                Screen.Voice -> VoicePage(store)
+                                Screen.Day -> DayPage(store)
                                 Screen.Settings -> SettingsPage(store)
                                 Screen.Company -> EditCompany(store)
                                 Screen.Rate -> EditRate(store)
@@ -120,13 +133,14 @@ fun App(store: Store = viewModel()) {
 @Composable
 private fun Home(store: Store) = Scaffold(
     topBar = {
-        TopAppBar({ Text(listOf("Calendario", "Clienti", "Luoghi")[store.tab]) }, actions = {
+        TopAppBar({ Text(listOf("Calendario", "Clienti", "Luoghi", "Riepilogo")[store.tab]) }, actions = {
             if (store.tab == 0 && (store.day != LocalDate.now() || store.month != YearMonth.now())) TextButton({ store.month = YearMonth.now(); store.day = LocalDate.now() }) { Text("Oggi") }
+            FilledTonalIconButton({ store.open(Screen.Voice) }) { Icon(painterResource(R.drawable.ic_mic), "Comandi vocali") }
             IconButton({ store.open(Screen.Settings) }) { Icon(Icons.Default.Settings, "Impostazioni") } })
     },
     bottomBar = {
         NavigationBar {
-            listOf("Calendario" to Icons.Default.DateRange, "Clienti" to Icons.Default.Person, "Luoghi" to Icons.Default.Place).forEachIndexed { i, (s, icon) ->
+            listOf("Calendario" to rememberVectorPainter(Icons.Default.DateRange), "Clienti" to rememberVectorPainter(Icons.Default.Person), "Luoghi" to rememberVectorPainter(Icons.Default.Place), "Riepilogo" to painterResource(R.drawable.ic_chart)).forEachIndexed { i, (s, icon) ->
                 NavigationBarItem(store.tab == i, { store.show(i) }, { Icon(icon, null) }, label = { Text(s) })
             }
         }
@@ -143,6 +157,7 @@ private fun Home(store: Store) = Scaffold(
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 88.dp), Arrangement.spacedBy(8.dp)) {
                 when (tab) {
                     0 -> Calendar(store)
+                    3 -> Stats(store)
                     1 -> {
                         val list = store.data.clients.sortedBy { it.name.lowercase() }
                         if (list.isEmpty()) Empty(Icons.Default.Person, "Aggiungi i tuoi clienti: basta il nome. Toccandone uno vedi ore, costi e materiali, e crei il report PDF.")
@@ -162,11 +177,11 @@ private fun Home(store: Store) = Scaffold(
 @Composable
 private fun Entry(store: Store, title: String, sub: String, t: Target) {
     val r = remember(store.data, t) { store.data.report(t) }
-    Item(title, sub, euro(r.total), hours(r.minutes), badge = if (t is Target.OfClient) title.trim().take(1).uppercase() else null) { store.open(Screen.Sheet(t)) }
+    Item(title, sub, euro(r.total), hours(r.minutes), badge = if (t is Target.OfClient) title.trim().take(1).uppercase() else null, due = r.due.takeIf { r.total > 0 }) { store.open(Screen.Sheet(t)) }
 }
 
 @Composable
-fun Item(title: String, sub: String, right: String = "", small: String = "", badge: String? = null, click: () -> Unit) {
+fun Item(title: String, sub: String, right: String = "", small: String = "", badge: String? = null, due: Long? = null, foot: (@Composable () -> Unit)? = null, click: () -> Unit) {
     Card(click, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Row(Modifier.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (badge != null) {
@@ -180,6 +195,8 @@ fun Item(title: String, sub: String, right: String = "", small: String = "", bad
             Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
                 Text(right, style = MaterialTheme.typography.titleMedium)
                 if (small.isNotBlank()) Text(small, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (due != null) Text(if (due == 0L) "✓ Pagato" else "Da avere ${euro(due)}", style = MaterialTheme.typography.bodyMedium, color = if (due == 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary)
+                foot?.invoke()
             }
         }
     }
@@ -187,9 +204,15 @@ fun Item(title: String, sub: String, right: String = "", small: String = "", bad
 
 @Composable
 private fun WorkItem(store: Store, w: Work, title: String, sub: List<String>) {
-    val mat = store.data.expenses.filter { it.workId == w.id }.sumOf { it.cents }
-    Item(title, (sub + times(w) + if (mat > 0) "Materiali ${euro(mat)}" else "").filter { it.isNotBlank() }.joinToString("\n"), if (w.rate == null) "–" else euro(w.cents), hours(w.minutes)) { store.open(Screen.EditWork(w.id, w.date)) }
+    val own = store.data.expenses.filter { it.workId == w.id }
+    val mat = own.sumOf { it.cents }
+    Item(title, (sub + times(w) + if (mat > 0) "Materiali ${euro(mat)}" else "").filter { it.isNotBlank() }.joinToString("\n"), if (w.rate == null) "–" else euro(w.cents), hours(w.minutes),
+        foot = if (w.cents + mat == 0L) null else ({ PaidChip(w.paid != null) { store.pay(Report(listOf(w), emptyList(), emptyList(), 0), it) } })) { store.open(Screen.EditWork(w.id, w.date)) }
 }
+
+/** Shows whether it is paid; a touch changes it. */
+@Composable
+private fun PaidChip(paid: Boolean, set: (Boolean) -> Unit) = FilterChip(paid, { set(!paid) }, { Text(if (paid) "Pagato" else "Da pagare") }, leadingIcon = if (paid) ({ Icon(Icons.Default.Check, null, Modifier.size(18.dp)) }) else null)
 
 @Composable
 private fun Calendar(store: Store) {
@@ -232,11 +255,68 @@ private fun Calendar(store: Store) {
         }
     }
     Heading(long(store.day))
-    val today = byDay[store.day].orEmpty().sortedWith(compareBy({ it.start ?: 0 }, { it.id }))
+    val today = byDay[store.day].orEmpty()
     if (today.isEmpty()) Hint("Nessun lavoro in questo giorno.")
-    today.forEach { w ->
-        val who = store.data.client(w.clientId)?.name
-        WorkItem(store, w, who ?: w.place.ifBlank { w.desc.ifBlank { "Lavoro" } }, listOf(if (who != null) w.place else "", if (who == null && w.place.isBlank()) "" else w.desc))
+    DayWorks(store, today)
+}
+
+@Composable
+private fun DayWorks(store: Store, list: List<Work>) = list.sortedWith(compareBy({ it.start ?: 0 }, { it.id })).forEach { w ->
+    val who = store.data.client(w.clientId)?.name
+    WorkItem(store, w, who ?: w.place.ifBlank { w.desc.ifBlank { "Lavoro" } }, listOf(if (who != null) w.place else "", if (who == null && w.place.isBlank()) "" else w.desc))
+}
+
+/** Everything that happened on one day; touching an entry edits it. */
+@Composable
+private fun DayPage(store: Store) {
+    fun go(d: LocalDate) { store.day = d; store.month = YearMonth.from(d) }
+    val swipe = with(LocalDensity.current) { 56.dp.toPx() }
+    Page("Giornata", store::back, bottom = {
+        Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp, 8.dp), Alignment.Center) {
+            Button({ store.open(Screen.EditWork(0, store.day)) }, Modifier.widthIn(max = 608.dp).fillMaxWidth().height(52.dp)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Aggiungi lavoro", style = MaterialTheme.typography.titleMedium) }
+        }
+    }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ go(store.day.minusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Giorno precedente") }
+            Text(long(store.day), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            IconButton({ go(store.day.plusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Giorno successivo") }
+        }
+        AnimatedContent(store.day, Modifier.fillMaxWidth().pointerInput(Unit) {
+            var dx = 0f
+            detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx > swipe) go(store.day.minusDays(1)) else if (dx < -swipe) go(store.day.plusDays(1)) }) { _, d -> dx += d }
+        }, label = "day", transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            (slideInHorizontally(tween(240)) { dir * it / 3 } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(240)) { -dir * it / 3 } + fadeOut(tween(120)))
+        }) { day ->
+            val works = store.data.works.filter { it.date == day }
+            // Materials inside a job are shown with the job
+            val loose = store.data.expenses.filter { it.date == day && it.workId == null }
+            val materials = loose.sumOf { it.cents } + store.data.expenses.filter { e -> works.any { it.id == e.workId } }.sumOf { it.cents }
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                if (works.isEmpty() && loose.isEmpty()) Empty(Icons.Default.DateRange, "Niente segnato in questo giorno.")
+                else {
+                    Totals(works.sumOf { it.minutes }, works.sumOf { it.cents }, materials)
+                    if (works.isNotEmpty()) Heading("Lavoro")
+                    DayWorks(store, works)
+                    if (loose.isNotEmpty()) Heading("Altri materiali")
+                    loose.forEach { e ->
+                        Item(e.desc, listOf(store.data.client(e.clientId)?.name.orEmpty(), e.place).filter { it.isNotBlank() }.joinToString("\n"), euro(e.cents), foot = { PaidChip(e.paid != null) { store.pay(Report(emptyList(), listOf(e), emptyList(), 0), it) } }) {
+                            store.open(Screen.EditExpense(e.id, e.clientId?.let { Target.OfClient(it) } ?: Target.OfPlace(e.place)))
+                        }
+                    }
+                    Hint("Tocca una voce per modificarla.")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Totals(minutes: Int, labour: Long, materials: Long) = Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(4.dp)) {
+        @Composable fun line(x: String, y: String) = Row { Text(x, Modifier.weight(1f)); Text(y) }
+        line("Ore totali", hours(minutes)); line("Manodopera", euro(labour)); line("Materiali", euro(materials))
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) { Text("Totale", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Text(euro(labour + materials), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -248,8 +328,8 @@ private fun Day(store: Store, d: LocalDate, min: Int, modifier: Modifier) {
     val shape = RoundedCornerShape(10.dp)
     val fill = if (min == 0) scheme.surface else scheme.primary.copy(alpha = .14f + .26f * (min / 480f).coerceAtMost(1f))
     Column(
-        modifier.heightIn(min = 52.dp).clip(shape).background(fill).then(if (chosen) Modifier.border(2.dp, scheme.primary, shape) else Modifier).clickable { store.day = d }.clearAndSetSemantics {
-            contentDescription = long(d) + if (min > 0) ", ${hours(min)}" else ""; selected = chosen; onClick { store.day = d; true }
+        modifier.heightIn(min = 52.dp).clip(shape).background(fill).then(if (chosen) Modifier.border(2.dp, scheme.primary, shape) else Modifier).clickable { store.day = d; store.open(Screen.Day) }.clearAndSetSemantics {
+            contentDescription = long(d) + if (min > 0) ", ${hours(min)}" else ""; selected = chosen; onClick("Apri il giorno") { store.day = d; store.open(Screen.Day); true }
         }.padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -259,30 +339,25 @@ private fun Day(store: Store, d: LocalDate, min: Int, modifier: Modifier) {
     }
 }
 
-private enum class Period(val label: String) { ALL("Tutto"), THIS("Questo mese"), LAST("Mese scorso"), CUSTOM("Scegli date") }
-
 @Composable
-private fun Sheet(store: Store, t: Target) {
+private fun Sheet(store: Store, t: Target, order: Order?) {
     val c = LocalContext.current
     val d = store.data
     val client = (t as? Target.OfClient)?.let { d.client(it.id) }
-    var period by rememberSaveable { mutableStateOf(Period.ALL) }
+    var period by rememberSaveable { mutableStateOf(order?.period ?: Period.ALL) }
     var from by rememberSaveable { mutableStateOf(LocalDate.now().withDayOfMonth(1)) }
     var to by rememberSaveable { mutableStateOf(LocalDate.now()) }
-    var each by rememberSaveable { mutableStateOf(false) }
+    var each by rememberSaveable { mutableStateOf(order?.each ?: false) }
     var listed by rememberSaveable { mutableStateOf(false) }
     var file by remember { mutableStateOf<File?>(null) }
-    val (a, b) = when (period) {
-        Period.ALL -> null to null
-        Period.THIS -> YearMonth.now().let { it.atDay(1) to it.atEndOfMonth() }
-        Period.LAST -> YearMonth.now().minusMonths(1).let { it.atDay(1) to it.atEndOfMonth() }
-        Period.CUSTOM -> minOf(from, to) to maxOf(from, to)
-    }
+    val (a, b) = if (period == Period.CUSTOM) minOf(from, to) to maxOf(from, to) else period.range(LocalDate.now())
     val r = remember(d, t, a, b) { d.report(t, a, b) }
     val dates = r.works.map { it.date } + r.expenses.map { it.date }
     val start = a ?: dates.minOrNull()
     val end = b ?: dates.maxOrNull()
     val text = if (start == null || end == null) "" else if (start == end) short(start) else "${short(start)} – ${short(end)}"
+    var made by rememberSaveable { mutableStateOf(order == null) }
+    LaunchedEffect(Unit) { if (!made) { made = true; file = store.pdf(t, r, text, each) } }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
         val f = file
         if (uri != null && f != null) store.message = try { c.contentResolver.openOutputStream(uri, "wt")!!.use { o -> f.inputStream().use { it.copyTo(o) } }; "PDF salvato" } catch (_: Exception) { "PDF non salvato" }
@@ -301,13 +376,8 @@ private fun Sheet(store: Store, t: Target) {
             DateField("Dal", from, Modifier.weight(1f), short(from)) { from = it }
             DateField("Al", to, Modifier.weight(1f), short(to)) { to = it }
         }
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            Column(Modifier.padding(16.dp), Arrangement.spacedBy(4.dp)) {
-                @Composable fun line(x: String, y: String) = Row { Text(x, Modifier.weight(1f)); Text(y) }
-                line("Ore totali", hours(r.minutes)); line("Manodopera", euro(r.labour)); line("Materiali", euro(r.materials))
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) { Text("Totale", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Text(euro(r.total), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-            }
-        }
+        Totals(r.minutes, r.labour, r.materials)
+        if (r.total > 0) Payment(r) { store.pay(r, it) }
         if (r.noRate > 0) Warn(if (r.noRate == 1) "Un lavoro non ha la tariffa e vale 0." else "${r.noRate} lavori non hanno la tariffa e valgono 0.")
         if (r.leftOut.isNotEmpty()) Warn("Non sono comprese spese per ${euro(r.leftOut.sumOf { it.cents })}: " + r.leftOut.joinToString { it.desc } + if (client != null) ". Sono segnate solo sul luogo, senza cliente." else ". Sono segnate solo sul cliente, senza luogo.")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -322,7 +392,7 @@ private fun Sheet(store: Store, t: Target) {
             AnimatedVisibility(listed || r.expenses.size == 1) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     r.expenses.asReversed().forEach { e ->
-                        Item(e.desc, listOf(short(e.date), if (client != null) d.placeOf(e) else d.client(d.clientOf(e))?.name.orEmpty()).filter { it.isNotBlank() }.joinToString("\n"), euro(e.cents)) {
+                        Item(e.desc, listOf(short(e.date), if (client != null) d.placeOf(e) else d.client(d.clientOf(e))?.name.orEmpty()).filter { it.isNotBlank() }.joinToString("\n"), euro(e.cents), foot = { PaidChip(d.isPaid(e)) { store.pay(Report(emptyList(), listOf(e), emptyList(), 0), it) } }) {
                             store.open(if (e.workId != null) Screen.EditWork(e.workId, e.date) else Screen.EditExpense(e.id, t))
                         }
                     }

@@ -1,0 +1,50 @@
+name: Build
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: build, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests and signed APK
+        env:
+          KEY: ${{ secrets.KEYSTORE_B64 }}
+          GIORNATE_KEYSTORE: ${{ runner.temp }}/k.jks
+          GIORNATE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          printf %s "$KEY" | base64 -d > "$GIORNATE_KEYSTORE"
+          ./gradlew --console=plain testDebugUnitTest assembleRelease lintDebug
+          rm -f "$GIORNATE_KEYSTORE"
+          mkdir out; cp app/build/outputs/apk/release/app-release.apk "out/giornate-1.0.0.apk"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: reports, path: "app/build/reports", if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: out }
+  try:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { part: [basics, money, voice, big] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sudo apt-get install -y poppler-utils >/dev/null
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          script: python3 test/drive.py ${{ matrix.part }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ matrix.part }}", path: shots, if-no-files-found: ignore }

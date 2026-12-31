@@ -33,6 +33,7 @@ private data class WorkForm(
     val start: Int?, val end: Int?, val pause: String, val rate: String, val materials: List<Material>,
     /** Materials written one by one instead of as a single figure. */
     val each: Boolean,
+    val paid: LocalDate? = null,
 ) {
     val rest get() = if (pause.isBlank()) 0 else pause.trim().toIntOrNull()
     val minutes get() = if (!byTime) parseHours(hours) else if (start != null && end != null && rest != null) worked(start, end, rest!!).takeIf { it > 0 } else null
@@ -44,8 +45,9 @@ fun EditWork(store: Store, s: Screen.EditWork) {
     val old = remember { store.data.works.find { it.id == s.id } }
     fun rateText(client: Long?) = store.data.rateFor(client)?.let(::plain).orEmpty()
     val first = remember {
-        if (old != null) WorkForm(old.date, old.clientId, old.place, old.desc, old.start != null, if (old.start != null) "" else hoursField(old.minutes), old.start, old.end, if (old.pause > 0) "${old.pause}" else "", old.rate?.let(::plain).orEmpty(),
-            store.data.expenses.filter { it.workId == old.id }.map { Material(it.id, it.desc, plain(it.cents)) }, store.data.expenses.filter { it.workId == old.id }.let { l -> l.size > 1 || l.any { it.desc != MATERIALS } })
+        val draft = s.draft ?: old?.let { o -> WorkDraft(o, store.data.expenses.filter { it.workId == o.id }) }
+        if (draft != null) draft.work.let { old -> WorkForm(old.date, old.clientId, old.place, old.desc, old.start != null, if (old.start != null || old.minutes == 0) "" else hoursField(old.minutes), old.start, old.end, if (old.pause > 0) "${old.pause}" else "", old.rate?.let(::plain).orEmpty(),
+            draft.materials.map { Material(it.id, it.desc, plain(it.cents)) }, draft.materials.let { l -> l.size > 1 || l.any { it.desc != MATERIALS } }, old.paid) }
         else {
             // Someone who writes times keeps writing times
             val last = store.data.works.maxByOrNull { it.id }
@@ -57,11 +59,11 @@ fun EditWork(store: Store, s: Screen.EditWork) {
     val rateOk = f.rate.isBlank() || parseMoney(f.rate) != null
     fun ok(m: Material) = (m.desc.isBlank() && m.amount.isBlank()) || (parseMoney(m.amount) ?: 0) > 0
     val sum = amount(f.minutes ?: 0, parseMoney(f.rate) ?: 0) + f.materials.sumOf { parseMoney(it.amount) ?: 0 }
-    Form(if (old == null) "Nuovo lavoro" else "Modifica lavoro", f != first, store::back, {
+    Form(if (old == null) "Nuovo lavoro" else "Modifica lavoro", f != first || s.draft != null, store::back, {
         tried = true
         val min = f.minutes
         if (min != null && rateOk && f.materials.all(::ok)) {
-            val w = Work(old?.id ?: 0, f.date, f.clientId, f.place.trim(), f.desc.trim(), f.start.takeIf { f.byTime }, f.end.takeIf { f.byTime }, if (f.byTime) f.rest!! else 0, min, parseMoney(f.rate))
+            val w = Work(old?.id ?: 0, f.date, f.clientId, f.place.trim(), f.desc.trim(), f.start.takeIf { f.byTime }, f.end.takeIf { f.byTime }, if (f.byTime) f.rest!! else 0, min, parseMoney(f.rate), f.paid)
             val list = f.materials.filter { it.amount.isNotBlank() }.map { Expense(it.id, f.date, it.desc.trim().ifEmpty { MATERIALS }, parseMoney(it.amount)!!) }
             if (store.change { it.saveWork(w, list) }) { store.day = f.date; store.month = java.time.YearMonth.from(f.date); store.back() }
         } else store.message = when { min == null -> "Controlla le ore"; !rateOk -> "Controlla la tariffa"; else -> "Controlla gli importi dei materiali" }
@@ -92,6 +94,7 @@ fun EditWork(store: Store, s: Screen.EditWork) {
         } else Field("Ore", f.hours, { f = f.copy(hours = it) }, type = KeyboardType.Text, hint = "Per esempio 8, 7,5 oppure 7:30", error = if (parseHours(f.hours) == null && (tried || f.hours.isNotBlank())) "Scrivi le ore, per esempio 7,5 oppure 7:30" else null)
         Field("Tariffa oraria", f.rate, { f = f.copy(rate = it) }, type = KeyboardType.Decimal, suffix = "€/h", error = if (rateOk) null else "Scrivi un importo, per esempio 25,50",
             hint = when { f.rate.isBlank() -> "Senza tariffa il lavoro vale 0"; f.rate == rateText(f.clientId) -> if (store.data.client(f.clientId)?.rate != null) "Tariffa del cliente" else "Tariffa predefinita"; else -> "Solo per questo lavoro" })
+        PaidSwitch(f.paid) { f = f.copy(paid = it) }
         Column(Modifier.animateContentSize(), Arrangement.spacedBy(12.dp)) {
             if (!f.each) {
                 val m = f.materials.firstOrNull() ?: Material(0, MATERIALS, "")
@@ -118,24 +121,25 @@ fun EditWork(store: Store, s: Screen.EditWork) {
 @Composable
 fun EditExpense(store: Store, s: Screen.EditExpense) {
     val old = remember { store.data.expenses.find { it.id == s.id } }
-    val first = remember { old ?: when (val t = s.target) {
+    val first = remember { s.draft ?: old ?: when (val t = s.target) {
         is Target.OfClient -> Expense(0, LocalDate.now(), "", 0, clientId = t.id)
         // A place with a single client: the cost is theirs too
         is Target.OfPlace -> Expense(0, LocalDate.now(), "", 0, place = t.name, clientId = store.data.report(t).works.map { it.clientId }.distinct().singleOrNull())
     } }
-    val firstAmount = remember { if (old == null) "" else plain(old.cents) }
+    val firstAmount = remember { if (first.cents == 0L) "" else plain(first.cents) }
     var e by remember { mutableStateOf(first) }
     var amount by remember { mutableStateOf(firstAmount) }
     var tried by remember { mutableStateOf(false) }
     val cents = parseMoney(amount)?.takeIf { it > 0 }
     val linked = e.clientId != null || e.place.isNotBlank()
-    Form(if (old == null) "Nuova spesa" else "Modifica spesa", e != first || amount != firstAmount, store::back, {
+    Form(if (old == null) "Nuova spesa" else "Modifica spesa", s.draft != null || e != first || amount != firstAmount, store::back, {
         tried = true
         if (cents != null && linked && store.change { it.saveExpense(e.copy(cents = cents, desc = e.desc.trim().ifEmpty { MATERIALS }, place = e.place.trim())) }) store.back()
     }, if (old == null) null else ({ if (store.change { it.deleteExpense(old.id) }) store.back() }), "Elimino questa spesa.") {
         Field("Cosa hai comprato (facoltativo)", e.desc, { e = e.copy(desc = it) })
         Field("Costo", amount, { amount = it }, type = KeyboardType.Decimal, suffix = "€", error = if (cents == null && (tried || amount.isNotBlank())) "Scrivi un importo, per esempio 25,50" else null)
         DateField("Data", e.date) { e = e.copy(date = it) }
+        PaidSwitch(e.paid) { e = e.copy(paid = it) }
         Heading("Per chi è")
         Hint("Con il cliente entra nel report del cliente, con il luogo in quello del luogo. Con tutti e due, in entrambi.")
         ClientField(store, e.clientId) { e = e.copy(clientId = it) }
@@ -147,13 +151,13 @@ fun EditExpense(store: Store, s: Screen.EditExpense) {
 @Composable
 fun EditClient(store: Store, s: Screen.EditClient) {
     val old = remember { store.data.client(s.id) }
-    val first = remember { old ?: Client(0, "") }
+    val first = remember { s.draft ?: old ?: Client(0, "") }
     val firstRate = remember { first.rate?.let(::plain).orEmpty() }
     var c by remember { mutableStateOf(first) }
     var rate by remember { mutableStateOf(firstRate) }
     var tried by remember { mutableStateOf(false) }
     val rateOk = rate.isBlank() || parseMoney(rate) != null
-    Form(if (old == null) "Nuovo cliente" else "Modifica cliente", c != first || rate != firstRate, store::back, {
+    Form(if (old == null) "Nuovo cliente" else "Modifica cliente", s.draft != null || c != first || rate != firstRate, store::back, {
         tried = true
         if (c.name.isNotBlank() && rateOk && store.change { it.saveClient(c.copy(name = c.name.trim(), place = c.place.trim(), rate = parseMoney(rate))) }) store.back()
     }, if (old == null) null else ({ if (store.change { it.deleteClient(old.id) }) { store.stack.clear() } }), "Le giornate già scritte restano nel calendario, ma senza cliente. Le spese generali di questo cliente, senza un luogo, vengono eliminate.") {

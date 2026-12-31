@@ -17,11 +17,18 @@ import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 
+data class WorkDraft(val work: Work, val materials: List<Expense>)
+data class Order(val period: Period, val each: Boolean)
+
 sealed interface Screen {
-    data class EditWork(val id: Long, val date: LocalDate, val clientId: Long? = null, val place: String = "") : Screen
-    data class EditClient(val id: Long) : Screen
-    data class EditExpense(val id: Long, val target: Target) : Screen
-    data class Sheet(val target: Target) : Screen
+    data class EditWork(val id: Long, val date: LocalDate, val clientId: Long? = null, val place: String = "", val draft: WorkDraft? = null) : Screen
+    data class EditClient(val id: Long, val draft: Client? = null) : Screen
+    data class EditExpense(val id: Long, val target: Target, val draft: Expense? = null) : Screen
+    /** With [order], the PDF is made at once. */
+    data class Sheet(val target: Target, val order: Order? = null) : Screen
+    data object Voice : Screen
+    /** Shows [Store.day]. */
+    data object Day : Screen
     data object Settings : Screen
     data object Company : Screen
     data object Rate : Screen
@@ -33,6 +40,8 @@ fun picture(logo: String): Bitmap? = if (logo.isEmpty()) null else try { Base64.
 class Store(app: Application) : AndroidViewModel(app) {
     private val file = AtomicFile(File(app.filesDir, "giornate.json"))
     var data by mutableStateOf(Data()); private set
+    /** Takes back what [message] says was done. */
+    var undo: ((Data) -> Data)? = null
     var message by mutableStateOf<String?>(null)
     /** Sections in the order they were opened, the calendar always first: back goes through them. */
     private val tabs = mutableStateListOf(0)
@@ -57,6 +66,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(s: Screen) { stack.add(s) }
+    fun replace(s: Screen) { stack[stack.lastIndex] = s }
     fun show(t: Int) { if (t == 0) tabs.removeRange(1, tabs.size) else { tabs.remove(t); tabs.add(t) } }
     val canGoBack get() = stack.isNotEmpty() || tabs.size > 1
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) else if (tabs.size > 1) tabs.removeAt(tabs.lastIndex) }
@@ -72,6 +82,15 @@ class Store(app: Application) : AndroidViewModel(app) {
         b.compress(if (b.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, out)
         Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     } catch (_: Exception) { null }
+
+    /** Marks as paid (or not) and offers to take it back. */
+    fun pay(r: Report, paid: Boolean) {
+        val works = data.works.associate { it.id to it.paid }; val costs = data.expenses.associate { it.id to it.paid }
+        if (change { it.setPaid(r, if (paid) LocalDate.now() else null) }) {
+            undo = { d -> d.copy(works = d.works.map { if (it.id in works) it.copy(paid = works[it.id]) else it }, expenses = d.expenses.map { if (it.id in costs) it.copy(paid = costs[it.id]) else it }) }
+            message = if (paid) "Segnato come pagato" else "Segnato da pagare"
+        }
+    }
 
     fun backup(to: Uri) = try {
         getApplication<Application>().contentResolver.openOutputStream(to, "wt")!!.use { it.write(data.toJson().toByteArray()) }; message = "Backup salvato"

@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -21,12 +22,16 @@ data class Work(
     val start: Int?, val end: Int?, val pause: Int, val minutes: Int,
     /** Kept on the job, so changing the default rate never changes the past. */
     val rate: Long?,
+    /** The day it was paid, with its materials; null while still to be paid. */
+    val paid: LocalDate? = null,
 ) {
     val cents get() = amount(minutes, rate ?: 0)
 }
 
 /** Belongs to one job ([workId]), or in general to a client, a place or both. */
-data class Expense(val id: Long, val date: LocalDate, val desc: String, val cents: Long, val workId: Long? = null, val clientId: Long? = null, val place: String = "")
+data class Expense(val id: Long, val date: LocalDate, val desc: String, val cents: Long, val workId: Long? = null, val clientId: Long? = null, val place: String = "",
+    /** Only for a cost of its own; the others follow their job. */
+    val paid: LocalDate? = null)
 
 /** The worker and their company. [logo] is a small picture in base64, so that the backup is a single file. */
 data class Me(
@@ -42,6 +47,13 @@ data class Data(
     fun rateFor(clientId: Long?) = client(clientId)?.rate ?: me.rate
     fun clientOf(e: Expense) = if (e.workId != null) works.find { it.id == e.workId }?.clientId else e.clientId
     fun placeOf(e: Expense) = if (e.workId != null) works.find { it.id == e.workId }?.place.orEmpty() else e.place
+
+    fun isPaid(e: Expense) = (if (e.workId != null) works.find { it.id == e.workId }?.paid else e.paid) != null
+    fun setPaid(r: Report, day: LocalDate?): Data {
+        val w = r.works.map { it.id }.toSet() + r.expenses.mapNotNull { it.workId }; val e = r.expenses.filter { it.workId == null }.map { it.id }.toSet()
+        // What was already paid keeps its date
+        return copy(works = works.map { if (it.id in w && (day == null || it.paid == null)) it.copy(paid = day) else it }, expenses = expenses.map { if (it.id in e && (day == null || it.paid == null)) it.copy(paid = day) else it })
+    }
 
     /** Every place ever written, most recent spelling, most recent first. */
     fun places(): List<String> = (works.map { it.date to it.place } + expenses.map { it.date to placeOf(it) })
@@ -60,7 +72,7 @@ data class Data(
     fun saveWork(w: Work, materials: List<Expense>): Data {
         var next = nextId
         val saved = if (w.id == 0L) w.copy(id = next++) else w
-        val own = materials.map { it.copy(id = if (it.id == 0L) next++ else it.id, workId = saved.id, date = saved.date, clientId = null, place = "") }
+        val own = materials.map { it.copy(id = if (it.id == 0L) next++ else it.id, workId = saved.id, date = saved.date, clientId = null, place = "", paid = null) }
         return copy(works = works.filter { it.id != saved.id } + saved, expenses = expenses.filter { it.workId != saved.id } + own, nextId = next)
     }
 
@@ -73,12 +85,21 @@ data class Data(
     fun saveMe(m: Me) = copy(me = m).let { d -> d.copy(works = works.map { if (it.rate == null) it.copy(rate = d.rateFor(it.clientId)) else it }) }
 }
 
+enum class Period(val label: String) {
+    ALL("Tutto"), THIS("Questo mese"), LAST("Mese scorso"), CUSTOM("Scegli date");
+    fun range(today: LocalDate): Pair<LocalDate?, LocalDate?> = when (this) {
+        THIS -> YearMonth.from(today).let { it.atDay(1) to it.atEndOfMonth() }
+        LAST -> YearMonth.from(today).minusMonths(1).let { it.atDay(1) to it.atEndOfMonth() }
+        else -> null to null
+    }
+}
+
 sealed interface Target {
     data class OfClient(val id: Long) : Target
     data class OfPlace(val name: String) : Target
 }
 
-data class Report(val works: List<Work>, val expenses: List<Expense>, val leftOut: List<Expense>) {
+data class Report(val works: List<Work>, val expenses: List<Expense>, val leftOut: List<Expense>, /** Still to be paid. */ val due: Long) {
     val minutes = works.sumOf { it.minutes }
     val labour = works.sumOf { it.cents }
     val materials = expenses.sumOf { it.cents }
@@ -86,21 +107,23 @@ data class Report(val works: List<Work>, val expenses: List<Expense>, val leftOu
     val noRate = works.count { it.rate == null }
 }
 
-fun Data.report(t: Target, from: LocalDate? = null, to: LocalDate? = null): Report {
+/** Without a target, everything. */
+fun Data.report(t: Target?, from: LocalDate? = null, to: LocalDate? = null): Report {
     fun inside(d: LocalDate) = (from == null || d >= from) && (to == null || d <= to)
-    val w = works.filter { inside(it.date) && when (t) { is Target.OfClient -> it.clientId == t.id; is Target.OfPlace -> key(it.place) == key(t.name) } }
+    val w = works.filter { inside(it.date) && when (t) { null -> true; is Target.OfClient -> it.clientId == t.id; is Target.OfPlace -> key(it.place) == key(t.name) } }
         .sortedWith(compareBy({ it.date }, { it.start ?: 0 }, { it.id }))
     val (e, rest) = expenses.filter { inside(it.date) }.sortedWith(compareBy({ it.date }, { it.id })).partition {
-        when (t) { is Target.OfClient -> clientOf(it) == t.id; is Target.OfPlace -> key(placeOf(it)) == key(t.name) }
+        when (t) { null -> true; is Target.OfClient -> clientOf(it) == t.id; is Target.OfPlace -> key(placeOf(it)) == key(t.name) }
     }
     // Costs written only on a place this client also has (or the other way round): easy to forget, so they are pointed out
     val places = works.filter { t is Target.OfClient && it.clientId == t.id }.map { key(it.place) }.toSet() - ""
     val clients = works.filter { t is Target.OfPlace && key(it.place) == key(t.name) }.mapNotNull { it.clientId }.toSet()
     val left = rest.filter { when (t) {
+        null -> false
         is Target.OfClient -> clientOf(it) == null && key(placeOf(it)) in places
         is Target.OfPlace -> placeOf(it).isBlank() && clientOf(it) in clients
     } }
-    return Report(w, e, left)
+    return Report(w, e, left, w.filter { it.paid == null }.sumOf { it.cents } + e.filterNot(::isPaid).sumOf { it.cents })
 }
 
 fun key(place: String) = place.trim().lowercase(Locale.ITALY).replace(Regex("\\s+"), " ")
@@ -147,20 +170,21 @@ fun monthName(m: java.time.YearMonth) = m.format(MONTH).replaceFirstChar { it.ti
 fun Data.toJson(): String = JSONObject().put("app", "giornate").put("version", 1).put("nextId", nextId)
     .put("me", JSONObject().put("rate", me.rate).put("name", me.name).put("address", me.address).put("phone", me.phone).put("email", me.email).put("vat", me.vat).put("tax", me.tax).put("iban", me.iban).put("logo", me.logo))
     .put("clients", JSONArray(clients.map { JSONObject().put("id", it.id).put("name", it.name).put("place", it.place).put("phone", it.phone).put("email", it.email).put("vat", it.vat).put("notes", it.notes).put("rate", it.rate) }))
-    .put("works", JSONArray(works.map { JSONObject().put("id", it.id).put("date", "${it.date}").put("client", it.clientId).put("place", it.place).put("desc", it.desc).put("start", it.start).put("end", it.end).put("pause", it.pause).put("minutes", it.minutes).put("rate", it.rate) }))
-    .put("expenses", JSONArray(expenses.map { JSONObject().put("id", it.id).put("date", "${it.date}").put("desc", it.desc).put("cents", it.cents).put("work", it.workId).put("client", it.clientId).put("place", it.place) }))
+    .put("works", JSONArray(works.map { JSONObject().put("id", it.id).put("date", "${it.date}").put("client", it.clientId).put("place", it.place).put("desc", it.desc).put("start", it.start).put("end", it.end).put("pause", it.pause).put("minutes", it.minutes).put("rate", it.rate).put("paid", it.paid?.toString()) }))
+    .put("expenses", JSONArray(expenses.map { JSONObject().put("id", it.id).put("date", "${it.date}").put("desc", it.desc).put("cents", it.cents).put("work", it.workId).put("client", it.clientId).put("place", it.place).put("paid", it.paid?.toString()) }))
     .toString()
 
 fun parseData(json: String): Data {
     val o = JSONObject(json)
     require(o.optString("app") == "giornate") { "Non è una copia di Giornate" }
     fun JSONObject.num(k: String) = if (has(k) && !isNull(k)) getLong(k) else null
+    fun JSONObject.day(k: String) = if (has(k) && !isNull(k)) LocalDate.parse(getString(k)) else null
     fun <T> list(k: String, f: (JSONObject) -> T) = o.getJSONArray(k).let { a -> List(a.length()) { f(a.getJSONObject(it)) } }
     val m = o.getJSONObject("me")
     return Data(
         list("clients") { Client(it.getLong("id"), it.getString("name"), it.optString("place"), it.optString("phone"), it.optString("email"), it.optString("vat"), it.optString("notes"), it.num("rate")) },
-        list("works") { Work(it.getLong("id"), LocalDate.parse(it.getString("date")), it.num("client"), it.optString("place"), it.optString("desc"), it.num("start")?.toInt(), it.num("end")?.toInt(), it.optInt("pause"), it.getInt("minutes"), it.num("rate")) },
-        list("expenses") { Expense(it.getLong("id"), LocalDate.parse(it.getString("date")), it.optString("desc"), it.getLong("cents"), it.num("work"), it.num("client"), it.optString("place")) },
+        list("works") { Work(it.getLong("id"), LocalDate.parse(it.getString("date")), it.num("client"), it.optString("place"), it.optString("desc"), it.num("start")?.toInt(), it.num("end")?.toInt(), it.optInt("pause"), it.getInt("minutes"), it.num("rate"), it.day("paid")) },
+        list("expenses") { Expense(it.getLong("id"), LocalDate.parse(it.getString("date")), it.optString("desc"), it.getLong("cents"), it.num("work"), it.num("client"), it.optString("place"), it.day("paid")) },
         Me(m.num("rate"), m.optString("name"), m.optString("address"), m.optString("phone"), m.optString("email"), m.optString("vat"), m.optString("tax"), m.optString("iban"), m.optString("logo")), o.getLong("nextId"),
     )
 }

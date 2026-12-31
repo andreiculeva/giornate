@@ -155,7 +155,7 @@ class Pdf(private val d: Data, private val t: Target, private val r: Report, pri
         val cols = listOf(Col("Data", 66f), Col("Descrizione", 251f), Col("Ore", 58f, true), Col("Tariffa oraria", 66f, true), Col("Importo", 70f, true))
         head(cols)
         r.works.forEach { w ->
-            row(cols, listOf(short(w.date), w.desc, hours(w.minutes), w.rate?.let(::euro) ?: "–", euro(w.cents)), listOf(other(w.clientId, w.place), times(w)).filter { it.isNotBlank() }.joinToString("\n"))
+            row(cols, listOf(short(w.date), w.desc, hours(w.minutes), w.rate?.let(::euro) ?: "–", euro(w.cents)), listOf(other(w.clientId, w.place), times(w), if (w.paid != null) "Pagato" else "").filter { it.isNotBlank() }.joinToString("\n"))
         }
         y += 18
     }
@@ -165,12 +165,12 @@ class Pdf(private val d: Data, private val t: Target, private val r: Report, pri
         section("Materiali")
         val cols = listOf(Col("Data", 66f), Col("Descrizione", 375f), Col("Importo", 70f, true))
         head(cols)
-        r.expenses.forEach { e -> row(cols, listOf(short(e.date), e.desc, euro(e.cents)), other(d.clientOf(e), d.placeOf(e))) }
+        r.expenses.forEach { e -> row(cols, listOf(short(e.date), e.desc, euro(e.cents)), listOf(other(d.clientOf(e), d.placeOf(e)), if (d.isPaid(e)) "Pagato" else "").filter { it.isNotBlank() }.joinToString("\n")) }
         y += 18
     }
 
     private fun totals() {
-        if (y + 104 > BOTTOM) newPage()
+        if (y + 138 > BOTTOM) newPage()
         val x = W - M - 250
         fun put(a: String, b: String, p: TextPaint, h: Float) { c.drawText(a, x, y, p); c.drawText(b, W - M - p.measureText(b), y, p); y += h }
         y += 12
@@ -181,5 +181,9 @@ class Pdf(private val d: Data, private val t: Target, private val r: Report, pri
         c.drawLine(x, y, W - M, y, Paint().apply { color = brand; strokeWidth = 1.5f })
         y += 21
         put("Totale", euro(r.total), paint(15f, brand, true), 20f)
+        if (r.due < r.total) {
+            put("Già pagato", euro(r.total - r.due), paint(10.5f), 17f)
+            put("Da pagare", euro(r.due), paint(10.5f, ink, true), 17f)
+        }
     }
 }
