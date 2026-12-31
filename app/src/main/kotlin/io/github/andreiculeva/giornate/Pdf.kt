@@ -177,7 +177,7 @@ class Pdf(private val d: Data, private val t: Target, private val r: Report, pri
         put("Ore totali", hours(r.minutes), paint(10.5f), 17f)
         put("Manodopera", euro(r.labour), paint(10.5f), 17f)
         if (r.costs.isNotEmpty()) put("Materiali", euro(r.materials), paint(10.5f), 17f)
-        if (r.rounding != 0L) put(ROUNDING, euro(r.rounding), paint(10.5f), 17f)
+        // The total may be rounded; by the user's choice the report doesn't mention it
         y -= 6
         c.drawLine(x, y, W - M, y, Paint().apply { color = brand; strokeWidth = 1.5f })
         y += 21
