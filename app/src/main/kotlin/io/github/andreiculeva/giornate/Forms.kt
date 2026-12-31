@@ -76,7 +76,6 @@ fun EditWork(store: Store, s: Screen.EditWork) {
             f = f.copy(clientId = id, place = place, rate = if (f.rate == rateText(f.clientId)) rateText(id) else f.rate)
         }
         PlaceField(store, f.place, f.clientId) { f = f.copy(place = it) }
-        Field("Cosa hai fatto", f.desc, { f = f.copy(desc = it) }, lines = 2)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             SegmentedButton(!f.byTime, { f = f.copy(byTime = false) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Ore totali") }
             SegmentedButton(f.byTime, { f = f.copy(byTime = true) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Orari") }
@@ -92,9 +91,7 @@ fun EditWork(store: Store, s: Screen.EditWork) {
                 else Hint("${hours(f.minutes!!)} di lavoro" + if (f.end!! < f.start!!) ", fino al giorno dopo" else "")
             }
         } else Field("Ore", f.hours, { f = f.copy(hours = it) }, type = KeyboardType.Text, hint = "Per esempio 8, 7,5 oppure 7:30", error = if (parseHours(f.hours) == null && (tried || f.hours.isNotBlank())) "Scrivi le ore, per esempio 7,5 oppure 7:30" else null)
-        Field("Tariffa oraria", f.rate, { f = f.copy(rate = it) }, type = KeyboardType.Decimal, suffix = "€/h", error = if (rateOk) null else "Scrivi un importo, per esempio 25,50",
-            hint = when { f.rate.isBlank() -> "Senza tariffa il lavoro vale 0"; f.rate == rateText(f.clientId) -> if (store.data.client(f.clientId)?.rate != null) "Tariffa del cliente" else "Tariffa predefinita"; else -> "Solo per questo lavoro" })
-        PaidSwitch(f.paid) { f = f.copy(paid = it) }
+        Field("Cosa hai fatto (facoltativo)", f.desc, { f = f.copy(desc = it) }, lines = 2)
         Column(Modifier.animateContentSize(), Arrangement.spacedBy(12.dp)) {
             if (!f.each) {
                 val m = f.materials.firstOrNull() ?: Material(0, MATERIALS, "")
@@ -112,9 +109,12 @@ fun EditWork(store: Store, s: Screen.EditWork) {
                     }
                 }
                 OutlinedButton({ f = f.copy(materials = f.materials + Material(0, "", "")) }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Aggiungi materiale") }
-                Hint("Nel report compare solo il totale dei materiali. Se vuoi l'elenco, lo scegli quando crei il PDF.")
+                Hint("Nel report compare solo il totale dei materiali. Se vuoi l'elenco, lo scegli dopo aver creato il PDF.")
             }
         }
+        Field("Tariffa oraria", f.rate, { f = f.copy(rate = it) }, type = KeyboardType.Decimal, suffix = "€/h", error = if (rateOk) null else "Scrivi un importo, per esempio 25,50",
+            hint = when { f.rate.isBlank() -> "Senza tariffa il lavoro vale 0"; f.rate == rateText(f.clientId) -> if (store.data.client(f.clientId)?.rate != null) "Tariffa del cliente" else "Tariffa predefinita"; else -> "Solo per questo lavoro" })
+        PaidSwitch(f.paid) { f = f.copy(paid = it) }
     }
 }
 

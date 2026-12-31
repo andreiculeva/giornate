@@ -143,7 +143,7 @@ private fun Home(store: Store) = Scaffold(
     topBar = {
         TopAppBar({ Text(listOf("Calendario", "Clienti", "Luoghi", "Riepilogo")[store.tab]) }, actions = {
             if (store.tab == 0 && (store.day != LocalDate.now() || store.month != YearMonth.now())) TextButton({ store.month = YearMonth.now(); store.day = LocalDate.now() }) { Text("Oggi") }
-            FilledTonalIconButton({ store.open(Screen.Voice) }) { Icon(painterResource(R.drawable.ic_mic), "Comandi vocali") }
+            FilledTonalButton({ store.open(Screen.Voice) }, contentPadding = PaddingValues(14.dp, 0.dp)) { Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Voce", maxLines = 1) }
             IconButton({ store.open(Screen.Settings) }) { Icon(Icons.Default.Settings, "Impostazioni") } })
     },
     bottomBar = {
@@ -303,21 +303,63 @@ private fun DayPage(store: Store) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 if (works.isEmpty() && loose.isEmpty()) Empty(Icons.Default.DateRange, "Niente segnato in questo giorno.")
                 else {
-                    Totals(works.sumOf { it.minutes }, works.sumOf { it.cents }, materials)
-                    if (works.isNotEmpty()) Heading("Lavoro")
-                    DayWorks(store, works)
+                    DayTotal(works, loose, materials, store.data)
+                    if (works.isNotEmpty()) Heading(if (works.size == 1) "Il lavoro" else "I ${works.size} lavori")
+                    works.sortedWith(compareBy({ it.start ?: 0 }, { it.id })).forEach { DayWork(store, it) }
                     if (loose.isNotEmpty()) Heading("Altri materiali")
                     loose.forEach { e ->
-                        Item(e.desc, listOf(store.data.client(e.clientId)?.name.orEmpty(), e.place).filter { it.isNotBlank() }.joinToString("\n"), euro(e.cents), foot = { PaidChip(e.paid != null) { store.pay(Report(emptyList(), listOf(e), emptyList(), 0), it) } }) {
+                        DayCard(e.desc, listOf("Cliente" to store.data.client(e.clientId)?.name.orEmpty(), "Dove" to e.place), emptyList(), e.cents, e.paid != null, { store.pay(Report(emptyList(), listOf(e), emptyList(), 0), it) }) {
                             store.open(Screen.EditExpense(e.id, e.clientId?.let { Target.OfClient(it) } ?: Target.OfPlace(e.place)))
                         }
                     }
-                    Hint("Tocca una voce per modificarla.")
                 }
             }
         }
     }
 }
+
+/** The day at a glance: how long, how much, and whether it is paid. */
+@Composable
+private fun DayTotal(works: List<Work>, loose: List<Expense>, materials: Long, d: Data) = Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+    val labour = works.sumOf { it.cents }
+    val due = labour + materials - (works.filter { it.paid != null }.sumOf { w -> w.cents + d.expenses.filter { it.workId == w.id }.sumOf { it.cents } } + loose.filter { it.paid != null }.sumOf { it.cents })
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
+        Row {
+            Column(Modifier.weight(1f)) { Text("Ore lavorate", style = MaterialTheme.typography.bodyMedium); Text(hours(works.sumOf { it.minutes }), style = MaterialTheme.typography.headlineMedium) }
+            Column(horizontalAlignment = Alignment.End) { Text("Totale del giorno", style = MaterialTheme.typography.bodyMedium); Text(euro(labour + materials), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
+        }
+        if (materials > 0) Text("${euro(labour)} di lavoro e ${euro(materials)} di materiali", style = MaterialTheme.typography.bodyMedium)
+        if (labour + materials > 0) Text(if (due == 0L) "✓ Tutto pagato" else if (due == labour + materials) "Ancora da pagare" else "Ancora da pagare ${euro(due)}", style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+private fun DayWork(store: Store, w: Work) {
+    val own = store.data.expenses.filter { it.workId == w.id }
+    val sum = w.cents + own.sumOf { it.cents }
+    DayCard(
+        store.data.client(w.clientId)?.name ?: "Senza cliente", listOf("Dove" to w.place, "Quando" to times(w), "Cosa" to w.desc),
+        listOf((if (w.rate == null) "${hours(w.minutes)}, senza tariffa" else "${hours(w.minutes)} × ${euro(w.rate)}") to w.cents) + own.map { it.desc to it.cents },
+        sum, w.paid != null, { store.pay(Report(listOf(w), emptyList(), emptyList(), 0), it) },
+    ) { store.open(Screen.EditWork(w.id, w.date)) }
+}
+
+/** One entry of the day: what it was, how the amount comes about, paid or not. */
+@Composable
+private fun DayCard(title: String, facts: List<Pair<String, String>>, sums: List<Pair<String, Long>>, total: Long, paid: Boolean, pay: (Boolean) -> Unit, edit: () -> Unit) =
+    Card(edit, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp, 14.dp, 16.dp, 8.dp), Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            facts.filter { it.second.isNotBlank() }.forEach { (a, b) -> Row { Text(a, Modifier.weight(.28f), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(b, Modifier.weight(.72f)) } }
+            if (sums.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            sums.forEach { (a, b) -> Row { Text(a, Modifier.weight(1f).padding(end = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(euro(b)) } }
+            if (sums.size != 1) Row { Text(if (sums.isEmpty()) "Costo" else "Totale", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text(euro(total), fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                if (total > 0) PaidChip(paid, pay) else Spacer(Modifier)
+                TextButton(edit) { Text("Modifica") }
+            }
+        }
+    }
 
 @Composable
 fun Totals(minutes: Int, labour: Long, materials: Long) = Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -413,10 +455,6 @@ private fun Sheet(store: Store, t: Target, order: Order?) {
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().toggleable(each, role = Role.Switch) { each = it }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("Elenca i materiali nel PDF"); Hint(if (each) "Uno per uno, più il totale" else "Ora compare solo il totale") }
-                Switch(each, null)
-            }
         }
         if (dates.isEmpty()) Hint(if (period == Period.ALL) "Ancora niente qui. Aggiungi un lavoro o una spesa." else "Niente in questo periodo.")
     }
@@ -426,6 +464,10 @@ private fun Sheet(store: Store, t: Target, order: Order?) {
         AlertDialog({ file = null }, { TextButton({ file = null }) { Text("Chiudi") } }, title = { Text("Report pronto") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(f.name)
+                if (r.expenses.isNotEmpty()) Row(Modifier.fillMaxWidth().toggleable(each, enabled = !busy, role = Role.Switch) { each = it; make() }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) { Text("Elenca i materiali", color = MaterialTheme.colorScheme.onSurface); Text(if (each) "Uno per uno, più il totale" else "Ora c'è solo il totale", style = MaterialTheme.typography.bodySmall) }
+                    Switch(each, null)
+                }
                 Button({ send(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri).apply { clipData = ClipData.newRawUri(f.name, uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null)) }, Modifier.fillMaxWidth()) { Text("Condividi") }
                 OutlinedButton({ send(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }, Modifier.fillMaxWidth()) { Text("Apri") }
                 OutlinedButton({ save.launch(f.name) }, Modifier.fillMaxWidth()) { Text("Salva sul telefono") }
