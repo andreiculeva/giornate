@@ -59,7 +59,7 @@ fun Theme(content: @Composable () -> Unit) = MaterialTheme(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Page(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = Scaffold(
-    topBar = { TopAppBar({ Text(title, maxLines = 2) }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } }, actions = actions) },
+    topBar = { TopAppBar({ Text(title, maxLines = 2) }, navigationIcon = { IconButton(once(onBack)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } }, actions = actions) },
     bottomBar = bottom,
     contentWindowInsets = WindowInsets.safeDrawing,
 ) { pad ->
@@ -70,6 +70,11 @@ fun Page(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> 
 
 /** False for a page that is sliding away: it no longer answers to anything. */
 val LocalActive = compositionLocalOf { true }
+/** The same, asked at the very moment of a touch: a second quick one arrives before the screen is drawn again. */
+val LocalOnTop = staticCompositionLocalOf<() -> Boolean> { { true } }
+
+@Composable
+private fun once(f: () -> Unit): () -> Unit { val top = LocalOnTop.current; return { if (top()) f() } }
 
 /** A form: save at the bottom, and a question before losing what was written. */
 @Composable
@@ -81,12 +86,13 @@ fun Form(title: String, changed: Boolean, onBack: () -> Unit, onSave: () -> Unit
     Page(title, leave, actions = { if (onDelete != null) IconButton({ deleting = true }) { Icon(Icons.Default.Delete, "Elimina") } }, bottom = {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp, 8.dp), Alignment.Center) {
-                Button(onSave, Modifier.widthIn(max = 608.dp).fillMaxWidth().height(52.dp)) { Text(saveText, style = MaterialTheme.typography.titleMedium) }
+                Button(once(onSave), Modifier.widthIn(max = 608.dp).fillMaxWidth().height(52.dp)) { Text(saveText, style = MaterialTheme.typography.titleMedium) }
             }
         }
     }, content = content)
-    if (leaving) Ask("Uscire senza salvare?", "Quello che hai scritto andrà perso.", "Esci", { leaving = false }, onBack)
-    if (deleting) Ask("Eliminare?", deleteText, "Elimina", { deleting = false }) { onDelete?.invoke() }
+    val delete = once { onDelete?.invoke() }
+    if (leaving) Ask("Uscire senza salvare?", "Quello che hai scritto andrà perso.", "Esci", { leaving = false }, once(onBack))
+    if (deleting) Ask("Eliminare?", deleteText, "Elimina", { deleting = false }, delete)
 }
 
 @Composable
@@ -170,7 +176,7 @@ fun ClientField(store: Store, id: Long?, set: (Long?) -> Unit) {
     if (adding) {
         var name by remember { mutableStateOf("") }
         AlertDialog({ adding = false }, {
-            TextButton({ if (store.change { it.saveClient(Client(0, name.trim())) }) { set(store.data.clients.last().id); adding = false } }, enabled = name.isNotBlank()) { Text("Aggiungi") }
+            TextButton({ if (adding && store.change { it.saveClient(Client(0, name.trim())) }) { set(store.data.clients.last().id); adding = false } }, enabled = name.isNotBlank()) { Text("Aggiungi") }
         }, dismissButton = { TextButton({ adding = false }) { Text("Annulla") } }, title = { Text("Nuovo cliente") },
             text = { Field("Nome", name, { name = it }, caps = KeyboardCapitalization.Words, hint = "Gli altri dati li puoi aggiungere dopo") })
     }

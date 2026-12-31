@@ -112,7 +112,7 @@ fun App(store: Store = viewModel()) {
                 (slideInHorizontally(tween(220)) { dir * it / 8 } + fadeIn(tween(160))) togetherWith (slideOutHorizontally(tween(220)) { -dir * it / 8 } + fadeOut(tween(120)))
             }) { p ->
                 val active = p == now
-                CompositionLocalProvider(LocalActive provides active) {
+                CompositionLocalProvider(LocalActive provides active, LocalOnTop provides { store.stack.size - 1 == (p?.first ?: -1) && store.stack.lastOrNull() == p?.second }) {
                     Box {
                         holder.SaveableStateProvider("$p") {
                             when (val top = p?.second) {

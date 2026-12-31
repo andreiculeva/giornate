@@ -77,6 +77,15 @@ def seed(): return dict(app="giornate", version=1, nextId=100, me=ME, clients=[c
     works=[work(10, T, 1, "Via Roma 5", 450, "Posa cavi", 2550), work(11, T, 2, "Via Roma 5", 480, "", start=480, end=1020), work(12, T, None, "Magazzino", 120, "Ordine", 3500)],
     expenses=[cost(20, T, "Cavo", 4290, work=10), cost(21, T, "Quadro elettrico", 10000, client=1), cost(22, T, "Vernice", 1200, place="Via Roma 5")])
 
+def burst(t):
+    x, y = find(t); sh(" & ".join([f"input tap {x} {y}"] * 4) + "; wait"); time.sleep(1.2)
+def quick():
+    "Impatient fingers: four taps at once, again and again"
+    n = len(saved()["works"])
+    for i in range(6):
+        burst("Lavoro"); go("Ore totali"); put("Ore", "1"); hide(); burst("Salva.*"); has(f"quick {i}: saved once", str(len(saved()["works"])), str(n + 1)); ck(f"quick {i}: on the calendar", "Ore del mese")
+        go(long(T) + ", .*"); go("Senza cliente"); go("Elimina"); go("Elimina"); has(f"quick {i}: removed", str(len(saved()["works"])), str(n)); burst("Indietro"); ck(f"quick {i}: back once", "Ore del mese")
+
 def basics():
     start(); ck("first start", "Imposta la tua tariffa", "Nessun lavoro"); shot("first")
     go("Imposta la tua tariffa.*"); put("Tariffa oraria", "abc"); go("Salva"); ck("bad rate refused", "Scrivi un importo"); back(); ck("asks before losing", "Uscire senza salvare?"); go("Annulla"); ck("stays", "Tariffa predefinita"); go("Indietro"); go("Esci"); ck("out", "Imposta la tua tariffa")
@@ -89,6 +98,7 @@ def basics():
     go("Lavoro"); go("Orari"); go("Salva"); ck("times required", "Scegli"); go("Inizio"); shot("clock"); go("OK"); go("Fine"); go("OK"); put(r"Pausa \(facoltativa\)", "60"); hide(); ck("pause", "8 h di lavoro")
     go("Nessuno"); go("Nuovo cliente"); put("Nome", "Anna Verdi"); go("Aggiungi"); ck("client made here", "Anna Verdi"); go("Via Roma 5"); go("Scrivi i materiali uno per uno"); put("Materiale", "Viti"); put("Costo", "5,10"); hide(); go("Aggiungi materiale"); shot("each")
     x, y = find("Salva.*"); sh(f"input tap {x} {y} & input tap {x} {y} & input tap {x} {y}; wait"); time.sleep(1.5); ck("two clients one day", "15 h 30", "€ 351,25", "Anna Verdi", "08:00"); has("triple tap saves once", str(len(saved()["works"])), "2"); shot("calendar")
+    quick()
     go(long(T) + ", .*"); ck("day page", "Giornata", "Ore lavorate", "Totale del giorno", "I 2 lavori", "7 h 30 × € 25,50", "Modifica"); shot("day"); go("Anna Verdi"); put(r"Cosa hai fatto \(facoltativo\)", "Collaudo"); go("Salva.*"); ck("edited from day", "Giornata", "Collaudo")
     go("Giorno precedente"); ck("empty day", long(Y), "Niente segnato"); go("Giorno successivo"); swipe(200, 1000, 900, 1000, 150); ck("swipe day", long(Y)); go("Aggiungi lavoro"); go("Ore totali"); put("Ore", "24,5"); go("Salva"); ck("over 24 h refused", "Scrivi le ore"); put("Ore", "4", True); go("Salva.*"); ck("saved on that day", long(Y), "4 h", "€ 80,00"); back(); ck("calendar", "Ore del mese")
     go("Oggi") if "Oggi" in screen() else None; go("Mese successivo"); swipe(900, 1000, 200, 1000, 150); ck("month swipe", "0 h", "Oggi"); go("Oggi"); ck("today", long(T))

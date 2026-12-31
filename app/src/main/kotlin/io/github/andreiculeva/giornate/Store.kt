@@ -69,7 +69,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         catch (_: Exception) { file.failWrite(out); message = "Non riesco a salvare: controlla lo spazio libero."; false }
     }
 
-    fun open(s: Screen) { stack.add(s) }
+    /** Touched twice, a page still opens once. */
+    fun open(s: Screen) { if (stack.lastOrNull() != s) stack.add(s) }
     fun replace(s: Screen) { stack[stack.lastIndex] = s }
     fun show(t: Int) { if (t == 0) tabs.removeRange(1, tabs.size) else { tabs.remove(t); tabs.add(t) } }
     val canGoBack get() = stack.isNotEmpty() || tabs.size > 1
