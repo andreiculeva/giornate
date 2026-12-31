@@ -134,7 +134,7 @@ fun Payment(r: Report, ask: String? = null, pay: (Boolean) -> Unit) {
                     Text(if (done) "✓ Tutto pagato" else "Da incassare", style = if (done) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
                     if (!done) Text(euro(r.due), style = MaterialTheme.typography.titleLarge)
                 }
-                if (done) TextButton({ sure = true }) { Text("Non è pagato") } else Button({ if (ask != null) all = true else pay(true) }) { Text("Segna pagato") }
+                if (done) TextButton({ sure = true }) { Text("Annulla pagamento") } else Button({ if (ask != null) all = true else pay(true) }) { Text("Segna pagato") }
             }
             if (!done && r.due < r.total) {
                 LinearProgressIndicator({ (r.total - r.due).toFloat() / r.total }, Modifier.fillMaxWidth().height(8.dp).clip(CircleShape), drawStopIndicator = {})
@@ -143,5 +143,5 @@ fun Payment(r: Report, ask: String? = null, pay: (Boolean) -> Unit) {
         }
     }
     if (all) Ask("Segnare tutto come pagato?", ask.orEmpty(), "Sì", { all = false }) { pay(true) }
-    if (sure) Ask("Segnare da pagare?", "Tutto quello che vedi in questa pagina torna da pagare.", "Sì", { sure = false }) { pay(false) }
+    if (sure) Ask("Annullare il pagamento?", "Tutto quello che vedi in questa pagina torna da pagare: ${euro(r.total)}.", "Annulla pagamento", { sure = false }) { pay(false) }
 }

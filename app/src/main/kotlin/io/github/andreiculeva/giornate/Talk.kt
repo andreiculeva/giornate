@@ -29,9 +29,22 @@ private const val HELP = "Ecco cosa puoi dirmi. Aggiungi lavoro. Aggiungi materi
 class Talk(private val io: Io) {
     private val d get() = io.data
 
+    /** Takes back the payment just marked, if it was the last thing done. */
+    private var undo: ((Data) -> Data)? = null
+    private suspend fun undoPayment(): String {
+        undo?.let { u -> undo = null; return if (io.change(u)) "Ho annullato il pagamento." else "Non sono riuscito ad annullare." }
+        val t = target("annulla"); val r = d.report(t)
+        if (r.due == r.total) return "${name(t)} non ha pagamenti segnati."
+        val ok = yes("Tolgo tutti i pagamenti di ${name(t)}?", Card("Annulla pagamento", listOf("Per" to name(t), "Importo" to euro(r.total - r.due)), "Sì"))
+        return if (ok && io.change { it.setPaid(r, null) }) "Ho annullato il pagamento." else "Non ho cambiato niente."
+    }
+
     suspend fun run() {
         var q = HELLO
-        while (true) q = try { command(ask(q)) + " Cos'altro?" } catch (_: Cancelled) { "Va bene, lascio stare. Cos'altro?" } catch (_: Quit) { return }
+        while (true) q = try {
+            val s = try { ask(q) } catch (c: Cancelled) { if (undo == null) throw c; "annulla pagamento" }
+            if (Regex("annulla.*pagament").containsMatchIn(norm(s))) undoPayment() + " Cos'altro?" else { undo = null; command(s) + " Cos'altro?" }
+        } catch (_: Cancelled) { "Va bene, lascio stare. Cos'altro?" } catch (_: Quit) { return }
     }
 
     private suspend fun ask(q: String, card: Card? = null): String {
@@ -365,7 +378,8 @@ class Talk(private val io: Io) {
         val t = target(s); val r = d.report(t)
         if (r.due == 0L) return "${name(t)} non deve niente."
         val ok = yes("${name(t)} ha pagato ${spokenMoney(r.due)}?", Card("Segna come pagato", listOf("Per" to name(t), "Importo" to euro(r.due)), "Pagato"))
-        return if (ok && io.change { it.setPaid(r, io.today) }) "Segnato come pagato." else "Non ho cambiato niente."
+        val before = d.paymentsAsNow()
+        return if (ok && io.change { it.setPaid(r, io.today) }) { undo = before; "Segnato come pagato. Se ho sbagliato, di' annulla." } else "Non ho cambiato niente."
     }
     private fun owed(): String {
         val l = d.clients.map { it.name to d.report(Target.OfClient(it.id)).due }.filter { it.second > 0 }.sortedByDescending { it.second }

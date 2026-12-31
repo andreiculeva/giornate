@@ -56,6 +56,12 @@ data class Data(
         return copy(works = works.map { if (it.id in w && (day == null || it.paid == null)) it.copy(paid = day) else it }, expenses = expenses.map { if (it.id in e && (day == null || it.paid == null)) it.copy(paid = day) else it })
     }
 
+    /** Puts every payment back as it is now, leaving alone anything else that changes later. */
+    fun paymentsAsNow(): (Data) -> Data {
+        val w = works.associate { it.id to it.paid }; val e = expenses.associate { it.id to it.paid }
+        return { d -> d.copy(works = d.works.map { if (it.id in w) it.copy(paid = w[it.id]) else it }, expenses = d.expenses.map { if (it.id in e) it.copy(paid = e[it.id]) else it }) }
+    }
+
     /** Every place ever written, most recent spelling, most recent first. */
     fun places(): List<String> = (works.map { it.date to it.place } + expenses.map { it.date to placeOf(it) })
         .filter { it.second.isNotBlank() }.sortedByDescending { it.first }.map { it.second.trim() }.distinctBy(::key)

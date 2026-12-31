@@ -57,6 +57,12 @@ class TalkTest {
         val t = talk("Bianchi ha pagato", "sì", "chi deve pagare", data = filled); assertEquals(today, t.data.works.first { it.clientId == base.clients[0].id }.paid)
         assertEquals(4000, t.data.report(null).due); assertTrue("Anna Verdi, 40 euro" in t.said.last()); assertFalse("Bianchi" in t.said.last())
     }
+    @Test fun undoPayment() {
+        assertEquals(filled.report(null).due, talk("Bianchi ha pagato", "sì", "annulla", data = filled).data.report(null).due)
+        val paid = talk("Bianchi ha pagato", "sì", data = filled).data; assertEquals(4000, paid.report(null).due)
+        assertEquals(24400, talk("annulla il pagamento", "bianchi", "sì", data = paid).data.report(null).due)
+        assertEquals(4000, talk("annulla", "cosa ho fatto oggi", data = paid).data.report(null).due)
+    }
     @Test fun questions() {
         assertTrue("In tutto 10 ore" in talk("cosa ho fatto oggi", data = filled).said.last()); assertTrue("10 ore" in talk("quante ore questo mese", data = filled).said.last())
         assertTrue("204 euro" in talk("quanto ho guadagnato da Bianchi", data = filled).said.last()); assertTrue("essuna ora" in talk("quante ore a novembre", data = filled).said.last())

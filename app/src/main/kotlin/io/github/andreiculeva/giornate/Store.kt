@@ -87,9 +87,9 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** Marks as paid (or not) and offers to take it back. */
     fun pay(r: Report, paid: Boolean) {
-        val works = data.works.associate { it.id to it.paid }; val costs = data.expenses.associate { it.id to it.paid }
+        val before = data.paymentsAsNow()
         if (change { it.setPaid(r, if (paid) LocalDate.now() else null) }) {
-            undo = { d -> d.copy(works = d.works.map { if (it.id in works) it.copy(paid = works[it.id]) else it }, expenses = d.expenses.map { if (it.id in costs) it.copy(paid = costs[it.id]) else it }) }
+            undo = before
             message = if (paid) "Segnato come pagato" else "Segnato da pagare"
         }
     }

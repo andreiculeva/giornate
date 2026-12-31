@@ -6,6 +6,11 @@ def adb(*a): return subprocess.run(["adb", *a], capture_output=True, text=True).
 def nodes():
     for _ in range(4):
         sh("rm", "-f", "/sdcard/u.xml"); sh("uiautomator", "dump", "/sdcard/u.xml"); x = sh("cat", "/sdcard/u.xml")
+        if "isn't responding" in x or "isn&apos;t responding" in x:
+            # A system app of the freshly started emulator; ours would be a failure
+            if "Giornate" in re.findall(r'text="([^"]*respond[^"]*)"', x)[0]: bad.append("app not responding")
+            w = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+            if w: a, b, c, d = map(int, w.groups()); sh("input", "tap", str((a + c) // 2), str((b + d) // 2)); time.sleep(1.5); continue
         if "<node" in x: break
         time.sleep(.5)
     return [{k: html.unescape(v) for k, v in re.findall(r'([\w-]+)="([^"]*)"', n)} for n in re.findall(r"<node [^>]*>", x)]
@@ -98,7 +103,7 @@ def money():
     go("Condividi"); time.sleep(2); shot("share"); back(); time.sleep(1); ck("back from sharing", "Bianchi Srl")
     go("Elenca i materiali nel PDF"); go("Crea report PDF"); has("pdf: list", pdf("list"), "Quadro elettrico", "Cavo", "€ 100,00", "€ 42,90", "€ 142,90"); go("Salva sul telefono"); time.sleep(3); shot("save"); go("SAVE|Save|Salva"); time.sleep(2); ck("pdf saved", "PDF salvato"); has("file exists", sh("ls /sdcard/Download /sdcard/Documents"), "Report Bianchi Srl")
     find("Segna pagato"); go("Segna pagato"); ck("all paid", "Tutto pagato", "Segnato come pagato", "Annulla"); shot("paid"); go("Annulla"); ck("undo", "Da incassare", "€ 334,15"); go("Segna pagato"); time.sleep(11); ck("paid stays", "Tutto pagato"); go("Crea report PDF"); has("pdf: paid", pdf("paid"), "Già pagato", "Pagato", "€ 0,00"); go("Chiudi")
-    go("Non è pagato"); ck("asks", "Segnare da pagare?"); go("Annulla"); go("Mese scorso"); ck("empty period", "Niente in questo periodo"); go("Scegli date"); ck("custom", "Dal", "Al"); go("Dal"); shot("date"); go("Annulla"); back(); ck("list shows paid", "✓ Pagato", "Da avere € 160,00")
+    go("Annulla pagamento"); ck("asks", "Annullare il pagamento?"); go("No"); ck("kept", "Tutto pagato"); go("Annulla pagamento"); go("Annulla pagamento"); ck("payment taken back", "Da incassare", "€ 334,15"); shot("undo"); go("Segna pagato"); go("Mese scorso"); ck("empty period", "Niente in questo periodo"); go("Scegli date"); ck("custom", "Dal", "Al"); go("Dal"); shot("date"); go("Annulla"); back(); ck("list shows paid", "✓ Pagato", "Da avere € 160,00")
     go("Luoghi"); go("Via Roma 5"); ck("place", "€ 160,00" if False else "15 h 30", "Già incassati"); go("Aggiungi materiali"); go("Salva"); ck("cost needed", "Scrivi un importo"); put("Costo", "12"); go("Salva"); ck("added", "€ 66,90"); back()
     go("Riepilogo"); ck("stats", "Ore totali", "17 h 30", "Manodopera nel", "Da incassare"); shot("stats"); find("Per cliente"); swipe(20, 1500, 20, 700, 300); ck("shares", "Bianchi Srl", "Anna Verdi", "Senza cliente"); shot("stats2"); go("Anno"); ck("year", str(T.year), "il mese migliore"); shot("year"); go("Bianchi Srl"); ck("opens client", "Crea report PDF"); back(); ck("back to stats", "Riepilogo"); find("Segna pagato"); go("Segna pagato"); ck("everyone: asks", "di tutti i clienti"); go("Annulla")
     go("Calendario"); go("Da pagare"); ck("chip pays one", "Segnato come pagato"); shot("chip")
@@ -128,7 +133,7 @@ def big():
     open("junk.json", "w").write("{}"); adb("push", "junk.json", "/sdcard/Download/junk.json"); sh("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); go("Impostazioni"); go("Ripristina"); time.sleep(3); go("junk.json"); ck("wrong file refused", "non è un backup"); back()
     sh("am", "force-stop", P); sh(f"echo broken > /data/data/{P}/files/giornate.json"); start(); ck("damaged data explained", "non si leggono"); has("copy kept", sh(f"ls /data/data/{P}/files"), "illeggibile")
 
-adb("root"); time.sleep(3); adb("wait-for-device"); print(adb("install", "-r", glob.glob("out/*.apk")[0])); sh("logcat", "-c", "-b", "all"); sh("settings", "put", "global", "hide_error_dialogs", "1"); sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+adb("root"); time.sleep(3); adb("wait-for-device"); print(adb("install", "-r", glob.glob("out/*.apk")[0])); time.sleep(25); sh("logcat", "-c", "-b", "all"); sh("settings", "put", "global", "hide_error_dialogs", "1"); sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 try: globals()[part]()
 except Exception as e: import traceback; traceback.print_exc(); bad.append(repr(e)); shot("ERROR")
 c = sh("logcat", "-d", "-b", "crash"); print("CRASHES:", c[:4000] or "none")

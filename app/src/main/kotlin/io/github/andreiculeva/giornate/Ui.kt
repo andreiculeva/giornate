@@ -90,7 +90,7 @@ fun Form(title: String, changed: Boolean, onBack: () -> Unit, onSave: () -> Unit
 
 @Composable
 fun Ask(title: String, text: String, yes: String, close: () -> Unit, action: () -> Unit) = AlertDialog(
-    close, { TextButton({ close(); action() }) { Text(yes) } }, dismissButton = { TextButton(close) { Text("Annulla") } }, title = { Text(title) }, text = { Text(text) },
+    close, { TextButton({ close(); action() }) { Text(yes) } }, dismissButton = { TextButton(close) { Text(if (yes.startsWith("Annulla")) "No" else "Annulla") } }, title = { Text(title) }, text = { Text(text) },
 )
 
 @Composable
