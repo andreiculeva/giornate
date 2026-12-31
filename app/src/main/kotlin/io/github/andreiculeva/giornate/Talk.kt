@@ -451,7 +451,7 @@ private fun number(t: String): Int? {
 /** Number words become figures: "venticinque euro e cinquanta" is "25 euro e 50". */
 fun digits(n: String): String = n.split(" ").mapIndexed { _, t -> number(t)?.toString() ?: t }.joinToString(" ").replace(Regex("\\b(\\d+)000 (\\d{1,3})\\b")) { "${it.groupValues[1].toInt() * 1000 + it.groupValues[2].toInt()}" }
 
-private const val PART = "(?:[:.](\\d{2})| e (mezza|mezzo|1 quarto|3 quarti|\\d{1,2})(?! euro| cent)(?: minuti)?)?"
+private const val PART = "(?:[:.](\\d{2})| e (mezza|mezzo|1 quarto|3 quarti|\\d{1,2})(?!\\d| euro| cent)(?: minuti)?)?"
 private fun part(a: String, b: String) = when { a.isNotEmpty() -> a.toInt(); b.isEmpty() -> 0; b.startsWith("mezz") -> 30; b == "1 quarto" -> 15; b == "3 quarti" -> 45; else -> b.toInt() }
 
 /** "7 ore e mezza", "sette e 30", "7,5", "mezz'ora", "90 minuti". With [short], a bare number is minutes. */

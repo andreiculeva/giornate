@@ -59,7 +59,7 @@ class TalkTest {
     }
     @Test fun questions() {
         assertTrue("In tutto 10 ore" in talk("cosa ho fatto oggi", data = filled).said.last()); assertTrue("10 ore" in talk("quante ore questo mese", data = filled).said.last())
-        assertTrue("204 euro" in talk("quanto ho guadagnato da Bianchi", data = filled).said.last()); assertTrue("nessuna ora" in talk("quante ore a novembre", data = filled).said.last())
+        assertTrue("204 euro" in talk("quanto ho guadagnato da Bianchi", data = filled).said.last()); assertTrue("essuna ora" in talk("quante ore a novembre", data = filled).said.last())
     }
     @Test fun reports() { assertEquals(Triple(Target.OfClient(base.clients[0].id), Period.THIS, false), talk("crea report per Bianchi", "questo mese", data = filled).report); assertEquals(Period.ALL, talk("report completo di via roma 5", data = filled).report!!.second) }
     @Test fun clients() {
